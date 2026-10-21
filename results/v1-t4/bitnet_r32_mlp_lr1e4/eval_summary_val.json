@@ -1,0 +1,69 @@
+{
+  "model_type": "bitnet",
+  "checkpoint": "/kaggle/input/datasets/thebitslm/bitnet-r4-mlp-lr1e4/runs/bitnet_r{BEST_RANK}_attn_lr1e4/final",
+  "eval_split": "val",
+  "total_examples": 100,
+  "execution_accuracy": 26.0,
+  "exact_match": 12.0,
+  "ex_correct": 26,
+  "em_correct": 12,
+  "component_scores": {
+    "group_by": {
+      "correct": 83,
+      "total": 100,
+      "accuracy": 83.0
+    },
+    "having": {
+      "correct": 98,
+      "total": 100,
+      "accuracy": 98.0
+    },
+    "order_by": {
+      "correct": 48,
+      "total": 100,
+      "accuracy": 48.0
+    },
+    "select": {
+      "correct": 36,
+      "total": 100,
+      "accuracy": 36.0
+    },
+    "where": {
+      "correct": 47,
+      "total": 100,
+      "accuracy": 47.0
+    }
+  },
+  "difficulty_breakdown": {
+    "easy": {
+      "total": 45,
+      "ex_correct": 22,
+      "ex_accuracy": 48.89,
+      "em_correct": 11,
+      "em_accuracy": 24.44
+    },
+    "medium": {
+      "total": 39,
+      "ex_correct": 4,
+      "ex_accuracy": 10.26,
+      "em_correct": 1,
+      "em_accuracy": 2.56
+    },
+    "hard": {
+      "total": 12,
+      "ex_correct": 0,
+      "ex_accuracy": 0.0,
+      "em_correct": 0,
+      "em_accuracy": 0.0
+    },
+    "extra": {
+      "total": 4,
+      "ex_correct": 0,
+      "ex_accuracy": 0.0,
+      "em_correct": 0,
+      "em_accuracy": 0.0
+    }
+  },
+  "eval_time_sec": 2181.9,
+  "peak_gpu_mem_gb": 3.17
+}

@@ -1,0 +1,1702 @@
+[
+  {
+    "idx": 0,
+    "db_id": "scientist_1",
+    "gold_sql": "SELECT name FROM projects WHERE hours  >  (SELECT avg(hours) FROM projects)",
+    "pred_sql": "SELECT Name FROM Projects WHERE Hours > (SELECT AVG(Hours) FROM Projects) ORDER BY Hours DESC LIMIT 1",
+    "generated_raw": "SELECT Name FROM Projects WHERE Hours > (SELECT AVG(Hours) FROM Projects) ORDER BY Hours DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 1,
+    "db_id": "election_representative",
+    "gold_sql": "SELECT Party FROM representative WHERE State  =  \"New York\" INTERSECT SELECT Party FROM representative WHERE State  =  \"Pennsylvania\"",
+    "pred_sql": "SELECT Party FROM election WHERE State IN ('New York', 'Pennsylvania') AND Representative_ID IN (SELECT Representative_ID FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', '",
+    "generated_raw": "SELECT Party FROM election WHERE State IN ('New York', 'Pennsylvania') AND Representative_ID IN (SELECT Representative_ID FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', 'Pennsylvania') AND Party IN (SELECT Party FROM representative WHERE State IN ('New York', '",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 2,
+    "db_id": "twitter_1",
+    "gold_sql": "SELECT text FROM tweets ORDER BY createdate",
+    "pred_sql": "SELECT text FROM tweets ORDER BY createdate DESC",
+    "generated_raw": "SELECT text FROM tweets ORDER BY createdate DESC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 3,
+    "db_id": "election",
+    "gold_sql": "SELECT count(DISTINCT Governor) FROM party",
+    "pred_sql": "SELECT COUNT(DISTINCT \"Governor\") FROM \"election\" WHERE \"District\" = \"state\" ORDER BY \"District\" DESC",
+    "generated_raw": "SELECT COUNT(DISTINCT \"Governor\") FROM \"election\" WHERE \"District\" = \"state\" ORDER BY \"District\" DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 4,
+    "db_id": "movie_1",
+    "gold_sql": "SELECT max(stars) ,  min(stars) FROM Rating",
+    "pred_sql": "SELECT MIN(ratingDate) AS lowest_rating, MAX(ratingDate) AS highest_rating FROM Reviewer r, Movie m, Rating r1, Rating r2 WHERE r1.mID = m.mID AND r2.mID = m.mID AND r1.rID = r2.rID AND r1.ratingDate < r2.ratingDate AND r1.ratingDate > r2.ratingDate AND r1.rating < r2.rating AND r2.rating < r1.rating AND r2.rating > r1.rating AND r1.rating < r2.rating AND r2.rating > r1.rating AND r1.rating < r2",
+    "generated_raw": "SELECT MIN(ratingDate) AS lowest_rating, MAX(ratingDate) AS highest_rating FROM Reviewer r, Movie m, Rating r1, Rating r2 WHERE r1.mID = m.mID AND r2.mID = m.mID AND r1.rID = r2.rID AND r1.ratingDate < r2.ratingDate AND r1.ratingDate > r2.ratingDate AND r1.rating < r2.rating AND r2.rating < r1.rating AND r2.rating > r1.rating AND r1.rating < r2.rating AND r2.rating > r1.rating AND r1.rating < r2",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 5,
+    "db_id": "entrepreneur",
+    "gold_sql": "SELECT Name FROM People ORDER BY Weight ASC",
+    "pred_sql": "SELECT name FROM people ORDER BY weight ASC",
+    "generated_raw": "SELECT name FROM people ORDER BY weight ASC;\n\n###",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 6,
+    "db_id": "college_2",
+    "gold_sql": "SELECT name FROM instructor WHERE salary  >  (SELECT min(salary) FROM instructor WHERE dept_name  =  'Biology')",
+    "pred_sql": "SELECT name FROM instructor WHERE salary > (SELECT MIN(salary) FROM instructor WHERE department = 'Biology') ORDER BY salary DESC LIMIT 1",
+    "generated_raw": "SELECT name FROM instructor WHERE salary > (SELECT MIN(salary) FROM instructor WHERE department = 'Biology') ORDER BY salary DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 7,
+    "db_id": "phone_1",
+    "gold_sql": "SELECT * FROM chip_model",
+    "pred_sql": "SELECT * FROM chip_model",
+    "generated_raw": "SELECT * FROM chip_model;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 8,
+    "db_id": "tracking_orders",
+    "gold_sql": "SELECT T1.date_order_placed FROM orders AS T1 JOIN shipments AS T2 ON T1.order_id = T2.order_id WHERE T2.invoice_number = 10",
+    "pred_sql": "SELECT `date_order_placed` FROM `Orders` WHERE `order_id` = 10 ORDER BY `date_order_placed` DESC LIMIT 1",
+    "generated_raw": "SELECT `date_order_placed` FROM `Orders` WHERE `order_id` = 10 ORDER BY `date_order_placed` DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 9,
+    "db_id": "products_gen_characteristics",
+    "gold_sql": "SELECT T1.product_name ,  T2.color_description ,  T1.product_description FROM products AS T1 JOIN Ref_colors AS T2 ON T1.color_code  =  T2.color_code WHERE product_category_code  =  \"Herbs\"",
+    "pred_sql": "SELECT `product_name`, `color_description`, `product_description` FROM `Products` WHERE `product_category_code` = 'Herbs' ORDER BY `product_name` DESC",
+    "generated_raw": "SELECT `product_name`, `color_description`, `product_description` FROM `Products` WHERE `product_category_code` = 'Herbs' ORDER BY `product_name` DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 10,
+    "db_id": "chinook_1",
+    "gold_sql": "SELECT distinct(UnitPrice) FROM TRACK",
+    "pred_sql": "SELECT DISTINCT `UnitPrice` FROM `Track` ORDER BY `UnitPrice` DESC",
+    "generated_raw": "SELECT DISTINCT `UnitPrice` FROM `Track` ORDER BY `UnitPrice` DESC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 11,
+    "db_id": "game_1",
+    "gold_sql": "SELECT count(DISTINCT sportname) FROM Sportsinfo",
+    "pred_sql": "SELECT COUNT(*) FROM SportsInfo",
+    "generated_raw": "SELECT COUNT(*) FROM SportsInfo;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 12,
+    "db_id": "tracking_grants_for_research",
+    "gold_sql": "SELECT T1.project_id ,  count(*) FROM Project_Staff AS T1 JOIN Projects AS T2 ON T1.project_id  =  T2.project_id GROUP BY T1.project_id ORDER BY count(*) ASC",
+    "pred_sql": "SELECT project_id, COUNT(*) as num_staff FROM Projects GROUP BY project_id ORDER BY num_staff ASC",
+    "generated_raw": "SELECT project_id, COUNT(*) as num_staff FROM Projects GROUP BY project_id ORDER BY num_staff ASC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 13,
+    "db_id": "flight_1",
+    "gold_sql": "SELECT name ,  salary FROM Employee ORDER BY salary",
+    "pred_sql": "SELECT name, salary FROM employee ORDER BY salary",
+    "generated_raw": "SELECT name, salary FROM employee ORDER BY salary;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 14,
+    "db_id": "product_catalog",
+    "gold_sql": "SELECT catalog_entry_name FROM catalog_contents WHERE next_entry_id  >  8",
+    "pred_sql": "SELECT `catalog_entry_name` FROM `Catalog_Contents` WHERE `next_entry_id` > 8 ORDER BY `next_entry_id` DESC LIMIT 1",
+    "generated_raw": "SELECT `catalog_entry_name` FROM `Catalog_Contents` WHERE `next_entry_id` > 8 ORDER BY `next_entry_id` DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 15,
+    "db_id": "medicine_enzyme_interaction",
+    "gold_sql": "SELECT name ,  trade_name FROM medicine WHERE FDA_approved  =  'Yes'",
+    "pred_sql": "SELECT name, trade_name FROM medicine WHERE FDA_approved = 'Yes' ORDER BY name, trade_name",
+    "generated_raw": "SELECT name, trade_name FROM medicine WHERE FDA_approved = 'Yes' ORDER BY name, trade_name;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 16,
+    "db_id": "formula_1",
+    "gold_sql": "SELECT T1.driverid ,  T1.surname FROM drivers AS T1 JOIN results AS T2 ON T1.driverid = T2.driverid JOIN races AS T3 ON T2.raceid = T3.raceid GROUP BY T1.driverid ORDER BY count(*) DESC LIMIT 1",
+    "pred_sql": "SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers",
+    "generated_raw": "SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"laps\" = (SELECT \"laps\" FROM \"results\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 17,
+    "db_id": "csu_1",
+    "gold_sql": "SELECT campus FROM campuses WHERE county  =  \"Los Angeles\" AND YEAR  >  1950",
+    "pred_sql": "SELECT * FROM \"Campuses\" WHERE \"County\" = \"Los Angeles\" AND \"Year\" > 1950",
+    "generated_raw": "SELECT * FROM \"Campuses\" WHERE \"County\" = \"Los Angeles\" AND \"Year\" > 1950;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 18,
+    "db_id": "cre_Drama_Workshop_Groups",
+    "gold_sql": "SELECT Marketing_Region_Code FROM Drama_Workshop_Groups GROUP BY Marketing_Region_Code ORDER BY count(*) DESC LIMIT 1",
+    "pred_sql": "SELECT Marketing_Region_Code FROM Marketing_Regions GROUP BY Marketing_Region_Code ORDER BY COUNT(*) DESC LIMIT 1",
+    "generated_raw": "SELECT Marketing_Region_Code FROM Marketing_Regions GROUP BY Marketing_Region_Code ORDER BY COUNT(*) DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 19,
+    "db_id": "customers_and_addresses",
+    "gold_sql": "SELECT t1.customer_name FROM customers AS t1 JOIN customer_orders AS t2 ON t1.customer_id  =  t2.customer_id ORDER BY t2.order_date DESC LIMIT 1",
+    "pred_sql": "SELECT customer_name FROM Customer_Orders ORDER BY order_date DESC LIMIT 1",
+    "generated_raw": "SELECT customer_name FROM Customer_Orders ORDER BY order_date DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 20,
+    "db_id": "product_catalog",
+    "gold_sql": "SELECT attribute_data_type FROM Attribute_Definitions GROUP BY attribute_data_type HAVING count(*)  >  3",
+    "pred_sql": "SELECT attribute_data_type FROM Attribute_Definitions WHERE attribute_data_type NOT IN (SELECT attribute_data_type FROM Attribute_Definitions GROUP BY attribute_data_type HAVING COUNT(*) > 3) ORDER BY attribute_data_type",
+    "generated_raw": "SELECT attribute_data_type FROM Attribute_Definitions WHERE attribute_data_type NOT IN (SELECT attribute_data_type FROM Attribute_Definitions GROUP BY attribute_data_type HAVING COUNT(*) > 3) ORDER BY attribute_data_type;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": false,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 21,
+    "db_id": "dorm_1",
+    "gold_sql": "SELECT student_capacity ,  gender FROM dorm WHERE dorm_name LIKE '%Donor%'",
+    "pred_sql": "SELECT 1, gender FROM 1 WHERE 1 = 1 AND gender = 'Donor' ORDER BY 1",
+    "generated_raw": "SELECT 1, gender FROM 1 WHERE 1 = 1 AND gender = 'Donor' ORDER BY 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 22,
+    "db_id": "party_people",
+    "gold_sql": "SELECT minister ,  took_office ,  left_office FROM party ORDER BY left_office",
+    "pred_sql": "SELECT MIN(`Member_ID`) as `Member_ID`, MIN(`Date`) as `Date`, MIN(`Left_office`) as `Left_office` FROM `member` ORDER BY `Left_office` ASC",
+    "generated_raw": "SELECT MIN(`Member_ID`) as `Member_ID`, MIN(`Date`) as `Date`, MIN(`Left_office`) as `Left_office` FROM `member` ORDER BY `Left_office` ASC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 23,
+    "db_id": "driving_school",
+    "gold_sql": "SELECT count(*) FROM Vehicles;",
+    "pred_sql": "SELECT COUNT(*) FROM `Vehicles` AS `vehicle_id` AS `vehicle_id`",
+    "generated_raw": "SELECT COUNT(*) FROM `Vehicles` AS `vehicle_id` AS `vehicle_id`;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 24,
+    "db_id": "tracking_grants_for_research",
+    "gold_sql": "SELECT T1.project_details FROM Projects AS T1 JOIN Project_outcomes AS T2 ON T1.project_id  =  T2.project_id WHERE T2.outcome_code  =  'Paper' INTERSECT SELECT T1.project_details FROM Projects AS T1 JOIN Project_outcomes AS T2 ON T1.project_id  =  T2.project_id WHERE T2.outcome_code  =  'Patent'",
+    "pred_sql": "SELECT `project_id` FROM `Projects` WHERE `project_type_code` IN ('patent', 'paper') ORDER BY `project_id` DESC",
+    "generated_raw": "SELECT `project_id` FROM `Projects` WHERE `project_type_code` IN ('patent', 'paper') ORDER BY `project_id` DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "extra",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 25,
+    "db_id": "machine_repair",
+    "gold_sql": "SELECT Team FROM technician GROUP BY Team ORDER BY COUNT(*) DESC LIMIT 1",
+    "pred_sql": "SELECT team FROM technician GROUP BY team ORDER BY COUNT(*) DESC LIMIT 1",
+    "generated_raw": "SELECT team FROM technician GROUP BY team ORDER BY COUNT(*) DESC LIMIT 1;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 26,
+    "db_id": "company_office",
+    "gold_sql": "SELECT T2.name FROM Office_locations AS T1 JOIN buildings AS T2 ON T1.building_id  =  T2.id JOIN Companies AS T3 ON T1.company_id  =  T3.id GROUP BY T1.building_id ORDER BY COUNT(*) DESC LIMIT 1",
+    "pred_sql": "SELECT name FROM buildings WHERE status = 'Active' ORDER BY count(*) DESC LIMIT 1",
+    "generated_raw": "SELECT name FROM buildings WHERE status = 'Active' ORDER BY count(*) DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 27,
+    "db_id": "game_1",
+    "gold_sql": "SELECT gtype FROM Video_games GROUP BY gtype ORDER BY count(*) DESC LIMIT 1",
+    "pred_sql": "SELECT SportName FROM SportsInfo GROUP BY SportName ORDER BY COUNT(*) DESC LIMIT 1",
+    "generated_raw": "SELECT SportName FROM SportsInfo GROUP BY SportName ORDER BY COUNT(*) DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 28,
+    "db_id": "election",
+    "gold_sql": "SELECT T1.Committee FROM election AS T1 JOIN party AS T2 ON T1.Party  =  T2.Party_ID WHERE T2.Party  =  \"Democratic\"",
+    "pred_sql": "SELECT committee FROM election WHERE Party = 'Democratic' ORDER BY committee",
+    "generated_raw": "SELECT committee FROM election WHERE Party = 'Democratic' ORDER BY committee;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 29,
+    "db_id": "student_assessment",
+    "gold_sql": "SELECT T1.student_id ,  T2.course_name FROM student_course_registrations AS T1 JOIN courses AS T2 ON T1.course_id = T2.course_id",
+    "pred_sql": "SELECT student_id, course_id FROM Student_Course_Attendance JOIN Student_Course_Registrations ON Student_Course_Attendance.student_id = Student_Course_Registrations.student_id JOIN Courses ON Student_Course_Attendance.course_id = Courses.course_id JOIN People ON Student_Course_Attendance.person_id = People.person_id JOIN People_Addresses ON Student_Course_Attendance.person_address_id = People_Addresses.person_address_id JOIN Courses ON Student_Course_Attendance.course_id = Courses.course_id JOIN People ON Student_Course_Attendance.student_id = People.student_id JOIN Courses ON Student_Course_Attendance.course_id = Courses.course_id JOIN People",
+    "generated_raw": "SELECT student_id, course_id FROM Student_Course_Attendance JOIN Student_Course_Registrations ON Student_Course_Attendance.student_id = Student_Course_Registrations.student_id JOIN Courses ON Student_Course_Attendance.course_id = Courses.course_id JOIN People ON Student_Course_Attendance.person_id = People.person_id JOIN People_Addresses ON Student_Course_Attendance.person_address_id = People_Addresses.person_address_id JOIN Courses ON Student_Course_Attendance.course_id = Courses.course_id JOIN People ON Student_Course_Attendance.student_id = People.student_id JOIN Courses ON Student_Course_Attendance.course_id = Courses.course_id JOIN People",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 30,
+    "db_id": "gymnast",
+    "gold_sql": "SELECT count(*) FROM gymnast",
+    "pred_sql": "SELECT COUNT(*) FROM gymnast",
+    "generated_raw": "SELECT COUNT(*) FROM gymnast;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 31,
+    "db_id": "tracking_grants_for_research",
+    "gold_sql": "SELECT T1.project_id ,  count(*) FROM Project_Staff AS T1 JOIN Projects AS T2 ON T1.project_id  =  T2.project_id GROUP BY T1.project_id ORDER BY count(*) ASC",
+    "pred_sql": "SELECT project_id, COUNT(*) as staff_count FROM Project_Staff JOIN Project_Staff ON Project_Staff.project_id = Project_Staff.project_id GROUP BY project_id ORDER BY staff_count ASC",
+    "generated_raw": "SELECT project_id, COUNT(*) as staff_count FROM Project_Staff JOIN Project_Staff ON Project_Staff.project_id = Project_Staff.project_id GROUP BY project_id ORDER BY staff_count ASC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 32,
+    "db_id": "hr_1",
+    "gold_sql": "SELECT * FROM employees WHERE salary BETWEEN (SELECT MIN(salary) FROM employees) AND 2500",
+    "pred_sql": "SELECT * FROM employees WHERE salary BETWEEN (SELECT MIN(salary) FROM employees) AND (SELECT 2500 FROM employees) ORDER BY salary",
+    "generated_raw": "SELECT * FROM employees WHERE salary BETWEEN (SELECT MIN(salary) FROM employees) AND (SELECT 2500 FROM employees) ORDER BY salary;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 33,
+    "db_id": "epinions_1",
+    "gold_sql": "SELECT T1.title FROM item AS T1 JOIN review AS T2 ON T1.i_id  =  T2.i_id WHERE T2.rating  >  8 INTERSECT SELECT T1.title FROM item AS T1 JOIN review AS T2 ON T1.i_id  =  T2.i_id WHERE T2.rating  <  5",
+    "pred_sql": "SELECT title FROM item WHERE rating BETWEEN 8 AND 5",
+    "generated_raw": "SELECT title FROM item WHERE rating BETWEEN 8 AND 5;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "extra",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 34,
+    "db_id": "formula_1",
+    "gold_sql": "SELECT DISTINCT driverid ,  STOP FROM pitstops WHERE duration  >  (SELECT min(duration) FROM pitstops WHERE raceid  =  841)",
+    "pred_sql": "SELECT DISTINCT \"driverId\" FROM \"drivers\" WHERE \"lap\" IN (SELECT \"lap\" FROM \"lapTimes\" WHERE \"raceId\" = 841 AND \"driverId\" IN (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" IN (SELECT \"lap\" FROM \"lapTimes\" WHERE \"raceId\" = 841 AND \"driverId\" IN (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" IN (SELECT \"lap\" FROM \"lapTimes\" WHERE \"raceId\" = 841 AND \"driverId\" IN (SELECT \"driverId\" FROM \"drivers\" WHERE",
+    "generated_raw": "SELECT DISTINCT \"driverId\" FROM \"drivers\" WHERE \"lap\" IN (SELECT \"lap\" FROM \"lapTimes\" WHERE \"raceId\" = 841 AND \"driverId\" IN (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" IN (SELECT \"lap\" FROM \"lapTimes\" WHERE \"raceId\" = 841 AND \"driverId\" IN (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" IN (SELECT \"lap\" FROM \"lapTimes\" WHERE \"raceId\" = 841 AND \"driverId\" IN (SELECT \"driverId\" FROM \"drivers\" WHERE",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 35,
+    "db_id": "hr_1",
+    "gold_sql": "SELECT T1.employee_id ,  T4.country_name FROM employees AS T1 JOIN departments AS T2 ON T1.department_id  =  T2.department_id JOIN locations AS T3 ON T2.location_id  =  T3.location_id JOIN countries AS T4 ON T3.country_id  =  T4.country_id",
+    "pred_sql": "SELECT `EMPLOYEE_ID`, `COUNTRY_NAME` FROM `countries` JOIN `employees` ON `employees`.`EMPLOYEE_ID` = `countries`.`COUNTRY_ID` JOIN `jobs` ON `employees`.`JOB_ID` = `jobs`.`JOB_ID` JOIN `job_history` ON `employees`.`EMPLOYEE_ID` = `job_history`.`EMPLOYEE_ID` JOIN `locations` ON `employees`.`EMPLOYEE_ID` = `locations`.`EMPLOYEE_ID` JOIN `regions` ON `employees`.`EMPLOYEE_ID` = `regions`.`EMPLOYEE_ID` JOIN `departments` ON `employees`.`EMPLOYEE_ID`",
+    "generated_raw": "SELECT `EMPLOYEE_ID`, `COUNTRY_NAME` FROM `countries` JOIN `employees` ON `employees`.`EMPLOYEE_ID` = `countries`.`COUNTRY_ID` JOIN `jobs` ON `employees`.`JOB_ID` = `jobs`.`JOB_ID` JOIN `job_history` ON `employees`.`EMPLOYEE_ID` = `job_history`.`EMPLOYEE_ID` JOIN `locations` ON `employees`.`EMPLOYEE_ID` = `locations`.`EMPLOYEE_ID` JOIN `regions` ON `employees`.`EMPLOYEE_ID` = `regions`.`EMPLOYEE_ID` JOIN `departments` ON `employees`.`EMPLOYEE_ID`",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 36,
+    "db_id": "medicine_enzyme_interaction",
+    "gold_sql": "SELECT max(OMIM) FROM enzyme",
+    "pred_sql": "SELECT MAX(OMIM) FROM enzyme",
+    "generated_raw": "SELECT MAX(OMIM) FROM enzyme;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 37,
+    "db_id": "insurance_policies",
+    "gold_sql": "SELECT T1.Date_Claim_Made ,  T1.Claim_id FROM Claims AS T1 JOIN Settlements AS T2 ON T1.Claim_id  =  T2.Claim_id GROUP BY T1.Claim_id HAVING count(*)  >  2 UNION SELECT T1.Date_Claim_Made ,  T1.Claim_id FROM Claims AS T1 JOIN Settlements AS T2 ON T1.Claim_id  =  T2.Claim_id WHERE T1.Amount_Claimed  =  ( SELECT max(Amount_Claimed) FROM Claims )",
+    "pred_sql": "SELECT CLAIM_ID, CLAIM_DATE, CLAIM_AMOUNT FROM CLAIMS JOIN SETTLEMENTS ON CLAIMS.CLAIM_ID = SETTLEMENTS.CLAIM_ID WHERE CLAIMS.CLAIM_AMOUNT > 2 ORDER BY CLAIMS.CLAIM_AMOUNT DESC LIMIT 1",
+    "generated_raw": "SELECT CLAIM_ID, CLAIM_DATE, CLAIM_AMOUNT FROM CLAIMS JOIN SETTLEMENTS ON CLAIMS.CLAIM_ID = SETTLEMENTS.CLAIM_ID WHERE CLAIMS.CLAIM_AMOUNT > 2 ORDER BY CLAIMS.CLAIM_AMOUNT DESC LIMIT 1;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "extra",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": false,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 38,
+    "db_id": "university_basketball",
+    "gold_sql": "SELECT acc_percent FROM basketball_match ORDER BY acc_percent DESC LIMIT 1",
+    "pred_sql": "SELECT MAX(acc_percent) FROM basketball_match",
+    "generated_raw": "SELECT MAX(acc_percent) FROM basketball_match;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 39,
+    "db_id": "baseball_1",
+    "gold_sql": "SELECT count(*) FROM salary AS T1 JOIN team AS T2 ON T1.team_id  =  T2.team_id_br WHERE T2.name  = 'Boston Red Stockings' AND T1.year  =  2000",
+    "pred_sql": "team ( year INTEGER, league_id TEXT, team_id TEXT, franchise_id TEXT, div_id TEXT, rank INTEGER, g INTEGER, ghome NUMERIC, w INTEGER, l INTEGER, div_win TEXT, wc_win TEXT, lg_win TEXT, ws_win TEXT, r INTEGER, ab INTEGER, h INTEGER, double INTEGER, triple INTEGER, hr INTEGER, bb INTEGER, so NUMERIC, sb NUMERIC, cs NUMERIC, hbp NUMERIC, sf NUMERIC, ra INTEGER, er",
+    "generated_raw": "team (\n    year INTEGER,\n    league_id TEXT,\n    team_id TEXT,\n    franchise_id TEXT,\n    div_id TEXT,\n    rank INTEGER,\n    g INTEGER,\n    ghome NUMERIC,\n    w INTEGER,\n    l INTEGER,\n    div_win TEXT,\n    wc_win TEXT,\n    lg_win TEXT,\n    ws_win TEXT,\n    r INTEGER,\n    ab INTEGER,\n    h INTEGER,\n    double INTEGER,\n    triple INTEGER,\n    hr INTEGER,\n    bb INTEGER,\n    so NUMERIC,\n    sb NUMERIC,\n    cs NUMERIC,\n    hbp NUMERIC,\n    sf NUMERIC,\n    ra INTEGER,\n    er",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 40,
+    "db_id": "music_1",
+    "gold_sql": "SELECT f_id FROM files ORDER BY duration DESC LIMIT 1",
+    "pred_sql": "SELECT f_id FROM song ORDER BY length DESC LIMIT 1",
+    "generated_raw": "SELECT f_id FROM song ORDER BY length DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 41,
+    "db_id": "music_4",
+    "gold_sql": "SELECT distinct(Famous_Release_date) FROM artist",
+    "pred_sql": "SELECT DISTINCT Famous_Release_date FROM music_festival",
+    "generated_raw": "SELECT DISTINCT Famous_Release_date FROM music_festival;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 42,
+    "db_id": "local_govt_mdm",
+    "gold_sql": "SELECT T2.cmi_cross_ref_id ,  T2.master_customer_id ,  count(*) FROM Business_Rates AS T1 JOIN CMI_Cross_References AS T2 ON T1.cmi_cross_ref_id  =  T2.cmi_cross_ref_id GROUP BY T2.cmi_cross_ref_id",
+    "pred_sql": "SELECT cmi_cross_ref_id, master_customer_id, n FROM Business_Rates JOIN CMI_Cross_References ON cmi_cross_ref_id = CMI_Cross_References.cmi_cross_ref_id GROUP BY cmi_cross_ref_id, master_customer_id ORDER BY cmi_cross_ref_id, master_customer_id",
+    "generated_raw": "SELECT cmi_cross_ref_id, master_customer_id, n FROM Business_Rates JOIN CMI_Cross_References ON cmi_cross_ref_id = CMI_Cross_References.cmi_cross_ref_id GROUP BY cmi_cross_ref_id, master_customer_id ORDER BY cmi_cross_ref_id, master_customer_id;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 43,
+    "db_id": "allergy_1",
+    "gold_sql": "SELECT Advisor FROM Student WHERE StuID  =  1004",
+    "pred_sql": "SELECT Advisor FROM Student WHERE StuID = 1004",
+    "generated_raw": "SELECT Advisor FROM Student WHERE StuID = 1004;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 44,
+    "db_id": "college_3",
+    "gold_sql": "SELECT T2.Fname ,  T2.Lname FROM COURSE AS T1 JOIN FACULTY AS T2 ON T1.Instructor  =  T2.FacID WHERE T1.CName  =  \"COMPUTER LITERACY\"",
+    "pred_sql": "SELECT  Fname, Lname FROM  Faculty WHERE  Fname =  (SELECT  Fname FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =",
+    "generated_raw": "SELECT  Fname, Lname FROM  Faculty WHERE  Fname =  (SELECT  Fname FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =  (SELECT  CName FROM  Course WHERE  CName =",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 45,
+    "db_id": "voter_2",
+    "gold_sql": "SELECT Advisor FROM STUDENT WHERE city_code  =  \"BAL\"",
+    "pred_sql": "SELECT Advisor FROM Student WHERE city_code = 'BAL' ORDER BY Advisor ASC",
+    "generated_raw": "SELECT Advisor FROM Student WHERE city_code = 'BAL' ORDER BY Advisor ASC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 46,
+    "db_id": "soccer_1",
+    "gold_sql": "SELECT player_api_id FROM Player WHERE height  >=  180 INTERSECT SELECT player_api_id FROM Player_Attributes WHERE overall_rating  >  85",
+    "pred_sql": "SELECT player_api_id FROM Player WHERE height >= 180 AND overall_rating > 85",
+    "generated_raw": "SELECT player_api_id FROM Player WHERE height >= 180 AND overall_rating > 85;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 47,
+    "db_id": "e_learning",
+    "gold_sql": "SELECT count(*) FROM Students WHERE student_id NOT IN (SELECT student_id FROM Student_Course_Enrolment)",
+    "pred_sql": "SELECT COUNT(*) FROM `Student_Course_Enrolment` WHERE `student_id` IS NULL",
+    "generated_raw": "SELECT COUNT(*) FROM `Student_Course_Enrolment` WHERE `student_id` IS NULL;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 48,
+    "db_id": "chinook_1",
+    "gold_sql": "SELECT * FROM CUSTOMER WHERE State  =  \"NY\"",
+    "pred_sql": "SELECT * FROM `Customer` WHERE `State` = 'NY' ORDER BY `CustomerId` ASC",
+    "generated_raw": "SELECT * FROM `Customer` WHERE `State` = 'NY' ORDER BY `CustomerId` ASC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 49,
+    "db_id": "swimming",
+    "gold_sql": "SELECT count(*) FROM stadium",
+    "pred_sql": "SELECT COUNT(*) FROM stadium",
+    "generated_raw": "SELECT COUNT(*) FROM stadium;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 50,
+    "db_id": "sakila_1",
+    "gold_sql": "SELECT T1.name FROM category AS T1 JOIN film_category AS T2 ON T1.category_id  =  T2.category_id JOIN film AS T3 ON T2.film_id  =  T3.film_id WHERE T3.title  =  'HUNGER ROOF'",
+    "pred_sql": "SELECT name FROM film WHERE title = 'HUNGER ROOF' ORDER BY name ASC LIMIT 1",
+    "generated_raw": "SELECT name FROM film WHERE title = 'HUNGER ROOF' ORDER BY name ASC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 51,
+    "db_id": "flight_company",
+    "gold_sql": "SELECT max(group_equity_shareholding) FROM operate_company",
+    "pred_sql": "SELECT MAX(shareholding) FROM operate_company GROUP BY company_id",
+    "generated_raw": "SELECT MAX(shareholding) FROM operate_company GROUP BY company_id;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 52,
+    "db_id": "city_record",
+    "gold_sql": "SELECT city FROM city WHERE regional_population  >  10000000",
+    "pred_sql": "SELECT City FROM city WHERE Regional_Population > 10000000",
+    "generated_raw": "SELECT City FROM city WHERE Regional_Population > 10000000;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 53,
+    "db_id": "mountain_photos",
+    "gold_sql": "SELECT max(height) ,  avg(height) FROM mountain",
+    "pred_sql": "SELECT MAX(`height`) AS `max_height`, AVG(`height`) AS `avg_height FROM `mountain` ORDER BY `height` DESC",
+    "generated_raw": "SELECT MAX(`height`) AS `max_height`, AVG(`height`) AS `avg_height FROM `mountain` ORDER BY `height` DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 54,
+    "db_id": "cre_Theme_park",
+    "gold_sql": "SELECT count(*) FROM HOTELS",
+    "pred_sql": "SELECT COUNT(*) FROM Hotels",
+    "generated_raw": "SELECT COUNT(*) FROM Hotels;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 55,
+    "db_id": "gas_company",
+    "gold_sql": "SELECT company ,  headquarters FROM company ORDER BY market_value DESC",
+    "pred_sql": "SELECT name, headquarters FROM company ORDER BY market_value DESC",
+    "generated_raw": "SELECT name, headquarters FROM company ORDER BY market_value DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 56,
+    "db_id": "customers_card_transactions",
+    "gold_sql": "SELECT count(*) FROM Customers_cards AS T1 JOIN Customers AS T2 ON T1.customer_id  =  T2.customer_id WHERE T2.customer_first_name  =  \"Blanche\" AND T2.customer_last_name  =  \"Huels\" AND T1.card_type_code  =  \"Credit\"",
+    "pred_sql": "SELECT COUNT(*) FROM `Customers_Cards` WHERE `customer_id` = 1 WHERE `customer_name` = 'Blanche Huels' ORDER BY `card_type_code` DESC LIMIT 1",
+    "generated_raw": "SELECT COUNT(*) FROM `Customers_Cards` WHERE `customer_id` = 1 WHERE `customer_name` = 'Blanche Huels' ORDER BY `card_type_code` DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 57,
+    "db_id": "allergy_1",
+    "gold_sql": "SELECT avg(age) ,  sex FROM Student GROUP BY sex",
+    "pred_sql": "SELECT AVG(StuID) AS avg_age FROM Student WHERE Sex = 'Male' AND Sex = 'Female' GROUP BY Sex",
+    "generated_raw": "SELECT AVG(StuID) AS avg_age FROM Student WHERE Sex = 'Male' AND Sex = 'Female' GROUP BY Sex;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 58,
+    "db_id": "activity_1",
+    "gold_sql": "SELECT T2.fname ,  T2.lname FROM Faculty AS T1 JOIN Student AS T2 ON T1.FacID  =  T2.advisor WHERE T1.fname  =  \"Michael\" AND T1.lname  =  \"Goodrich\"",
+    "pred_sql": "SELECT  stuid,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stuf",
+    "generated_raw": "SELECT  stuid,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stufname,  stuf",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 59,
+    "db_id": "entrepreneur",
+    "gold_sql": "SELECT Investor FROM entrepreneur GROUP BY Investor ORDER BY COUNT(*) DESC LIMIT 1",
+    "pred_sql": "SELECT * FROM \"entrepreneur\" GROUP BY \"Investor\" ORDER BY COUNT(*) DESC LIMIT 1",
+    "generated_raw": "SELECT * FROM \"entrepreneur\" GROUP BY \"Investor\" ORDER BY COUNT(*) DESC LIMIT 1;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 60,
+    "db_id": "icfp_1",
+    "gold_sql": "SELECT t3.title FROM authors AS t1 JOIN authorship AS t2 ON t1.authid  =  t2.authid JOIN papers AS t3 ON t2.paperid  =  t3.paperid JOIN inst AS t4 ON t2.instid  =  t4.instid WHERE t4.country  =  \"Japan\" AND t2.authorder  =  1 AND t1.lname  =  \"Ohori\"",
+    "pred_sql": "SELECT title FROM papers WHERE first_author IN (SELECT instID FROM inst WHERE country = 'Japan' AND last_name = 'Ohori') ORDER BY title",
+    "generated_raw": "SELECT title FROM papers WHERE first_author IN (SELECT instID FROM inst WHERE country = 'Japan' AND last_name = 'Ohori') ORDER BY title;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 61,
+    "db_id": "chinook_1",
+    "gold_sql": "SELECT Title FROM ALBUM AS T1 JOIN ARTIST AS T2 ON T1.ArtistId  =  T2.ArtistId WHERE T2.Name  =  \"AC/DC\"",
+    "pred_sql": "SELECT Title FROM Album WHERE ArtistId = (SELECT ArtistId FROM Artist WHERE Name = 'AC/DC') ORDER BY Title ASC",
+    "generated_raw": "SELECT Title FROM Album WHERE ArtistId = (SELECT ArtistId FROM Artist WHERE Name = 'AC/DC') ORDER BY Title ASC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 62,
+    "db_id": "phone_1",
+    "gold_sql": "SELECT T2.Hardware_Model_name FROM chip_model AS T1 JOIN phone AS T2 ON T1.Model_name  =  T2.chip_model WHERE T1.Launch_year = 2002 ORDER BY T1.RAM_MiB DESC LIMIT 1;",
+    "pred_sql": "SELECT * FROM phone WHERE year = 2002 ORDER BY RAM_MiB DESC LIMIT 1",
+    "generated_raw": "SELECT * FROM phone WHERE year = 2002 ORDER BY RAM_MiB DESC LIMIT 1;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 63,
+    "db_id": "customers_campaigns_ecommerce",
+    "gold_sql": "SELECT count(*) FROM premises",
+    "pred_sql": "SELECT COUNT(*) FROM `Premises` AS `Premises` WHERE `premises_type` = 'Premises' ORDER BY `premises_type` DESC LIMIT 1",
+    "generated_raw": "SELECT COUNT(*) FROM `Premises` AS `Premises` WHERE `premises_type` = 'Premises' ORDER BY `premises_type` DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 64,
+    "db_id": "cre_Docs_and_Epenses",
+    "gold_sql": "SELECT count(*) FROM Projects",
+    "pred_sql": "SELECT COUNT(*) FROM Projects",
+    "generated_raw": "SELECT COUNT(*) FROM Projects;\n\n###",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 65,
+    "db_id": "program_share",
+    "gold_sql": "SELECT name FROM channel ORDER BY rating_in_percent DESC",
+    "pred_sql": "SELECT \"Channel_ID\",\"Name\" FROM \"channel\" ORDER BY \"Rating_in_percent\" DESC",
+    "generated_raw": "SELECT \"Channel_ID\",\"Name\" FROM \"channel\" ORDER BY \"Rating_in_percent\" DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 66,
+    "db_id": "gymnast",
+    "gold_sql": "SELECT T2.Hometown FROM gymnast AS T1 JOIN people AS T2 ON T1.Gymnast_ID  =  T2.People_ID GROUP BY T2.Hometown ORDER BY COUNT(*) DESC LIMIT 1",
+    "pred_sql": "SELECT hometown FROM people WHERE People_ID IN (SELECT People_ID FROM gymnast GROUP BY People_ID ORDER BY COUNT(*) DESC LIMIT 1) ORDER BY COUNT(*) DESC LIMIT 1",
+    "generated_raw": "SELECT hometown FROM people WHERE People_ID IN (SELECT People_ID FROM gymnast GROUP BY People_ID ORDER BY COUNT(*) DESC LIMIT 1) ORDER BY COUNT(*) DESC LIMIT 1;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 67,
+    "db_id": "e_learning",
+    "gold_sql": "SELECT course_description FROM COURSES WHERE course_name  =  \"database\"",
+    "pred_sql": "SELECT `course_description` FROM `Courses` WHERE `course_name` = 'database' ORDER BY `course_description` DESC",
+    "generated_raw": "SELECT `course_description` FROM `Courses` WHERE `course_name` = 'database' ORDER BY `course_description` DESC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 68,
+    "db_id": "music_1",
+    "gold_sql": "SELECT DISTINCT artist_name FROM song WHERE languages  =  \"english\" EXCEPT SELECT DISTINCT artist_name FROM song WHERE rating  >  8",
+    "pred_sql": "SELECT artist_name FROM artist WHERE country='United States' AND preferred_genre='English' AND rating<8 ORDER BY rating DESC LIMIT 1",
+    "generated_raw": "SELECT artist_name FROM artist WHERE country='United States' AND preferred_genre='English' AND rating<8 ORDER BY rating DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 69,
+    "db_id": "formula_1",
+    "gold_sql": "SELECT T1.driverid ,  T1.surname FROM drivers AS T1 JOIN laptimes AS T2 ON T1.driverid = T2.driverid ORDER BY T2.milliseconds DESC LIMIT 1",
+    "pred_sql": "SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId",
+    "generated_raw": "SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId\" FROM \"drivers\" WHERE \"lap\" = (SELECT \"lap\" FROM \"lapTimes\" WHERE \"driverId\" = (SELECT \"driverId",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 70,
+    "db_id": "flight_4",
+    "gold_sql": "SELECT count(DISTINCT city) FROM airports WHERE country  =  'Greenland'",
+    "pred_sql": "SELECT COUNT(DISTINCT city) FROM routes JOIN airports ON routes.dst_apid = airports.apid WHERE country = 'Greenland' AND city IS NOT NULL",
+    "generated_raw": "SELECT COUNT(DISTINCT city) FROM routes JOIN airports ON routes.dst_apid = airports.apid WHERE country = 'Greenland' AND city IS NOT NULL;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 71,
+    "db_id": "party_host",
+    "gold_sql": "SELECT Nationality ,  COUNT(*) FROM HOST GROUP BY Nationality",
+    "pred_sql": "SELECT Nationality, COUNT(*) AS Number_of_hosts FROM party_host GROUP BY Nationality ORDER BY Number_of_hosts DESC",
+    "generated_raw": "SELECT Nationality, COUNT(*) AS Number_of_hosts FROM party_host GROUP BY Nationality ORDER BY Number_of_hosts DESC;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 72,
+    "db_id": "culture_company",
+    "gold_sql": "SELECT avg(budget_million) ,  max(budget_million) ,  min(budget_million) FROM movie WHERE YEAR  <  2000",
+    "pred_sql": "SELECT AVG(budget) AS average_budget, MAX(budget) AS max_budget, MIN(budget) AS min_budget FROM movie WHERE year < 2000",
+    "generated_raw": "SELECT AVG(budget) AS average_budget, MAX(budget) AS max_budget, MIN(budget) AS min_budget FROM movie WHERE year < 2000;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 73,
+    "db_id": "train_station",
+    "gold_sql": "SELECT T2.name ,  count(*) FROM train_station AS T1 JOIN station AS T2 ON T1.station_id  =  T2.station_id GROUP BY T1.station_id",
+    "pred_sql": "SELECT \"station\".\"Name\" AS \"Station_Name\", \"station\".\"Number_of_Platforms\" AS \"Number_of_Trains\" FROM \"station\" JOIN \"train\" ON \"station\".\"Station_ID\" = \"train\".\"Train_ID\" JOIN \"train_station\" ON \"train\".\"Train_ID\" = \"train_station\".\"Train_ID\" GROUP BY \"station\".\"Station_ID\" ORDER BY \"station\".\"Number_of_Platforms\" DESC",
+    "generated_raw": "SELECT \"station\".\"Name\" AS \"Station_Name\", \"station\".\"Number_of_Platforms\" AS \"Number_of_Trains\" FROM \"station\" JOIN \"train\" ON \"station\".\"Station_ID\" = \"train\".\"Train_ID\" JOIN \"train_station\" ON \"train\".\"Train_ID\" = \"train_station\".\"Train_ID\" GROUP BY \"station\".\"Station_ID\" ORDER BY \"station\".\"Number_of_Platforms\" DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 74,
+    "db_id": "customers_card_transactions",
+    "gold_sql": "SELECT transaction_type FROM Financial_transactions GROUP BY transaction_type ORDER BY sum(transaction_amount) DESC LIMIT 1",
+    "pred_sql": "SELECT transaction_type, SUM(transaction_amount) AS total_amount FROM financial_transactions GROUP BY transaction_type ORDER BY total_amount DESC LIMIT 1",
+    "generated_raw": "SELECT transaction_type, SUM(transaction_amount) AS total_amount FROM financial_transactions GROUP BY transaction_type ORDER BY total_amount DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 75,
+    "db_id": "music_4",
+    "gold_sql": "SELECT T1.Famous_Title FROM artist AS T1 JOIN volume AS T2 ON T1.Artist_ID  =  T2.Artist_ID WHERE T2.Weeks_on_Top  >  2 INTERSECT SELECT T1.Famous_Title FROM artist AS T1 JOIN volume AS T2 ON T1.Artist_ID  =  T2.Artist_ID WHERE T2.Weeks_on_Top  <  2",
+    "pred_sql": "SELECT Famous_Title FROM artist WHERE Volume_ID IN (SELECT Volume_ID FROM volume WHERE Weeks_on_Top > 2) AND Volume_ID NOT IN (SELECT Volume_ID FROM volume WHERE Weeks_on_Top < 2) ORDER BY Famous_Title",
+    "generated_raw": "SELECT Famous_Title FROM artist WHERE Volume_ID IN (SELECT Volume_ID FROM volume WHERE Weeks_on_Top > 2) AND Volume_ID NOT IN (SELECT Volume_ID FROM volume WHERE Weeks_on_Top < 2) ORDER BY Famous_Title;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "extra",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 76,
+    "db_id": "cre_Docs_and_Epenses",
+    "gold_sql": "SELECT document_type_description FROM Ref_document_types WHERE document_type_name  =  \"Film\"",
+    "pred_sql": "SELECT Document_Type_Description FROM Documents WHERE Document_Type_Code = 'Film' ORDER BY Document_Type_Description DESC LIMIT 1",
+    "generated_raw": "SELECT Document_Type_Description FROM Documents WHERE Document_Type_Code = 'Film' ORDER BY Document_Type_Description DESC LIMIT 1;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 77,
+    "db_id": "browser_web",
+    "gold_sql": "SELECT count(DISTINCT client) FROM web_client_accelerator",
+    "pred_sql": "SELECT COUNT(DISTINCT \"name\") FROM \"Web_client_accelerator\" GROUP BY \"name\"",
+    "generated_raw": "SELECT COUNT(DISTINCT \"name\") FROM \"Web_client_accelerator\" GROUP BY \"name\";  SELECT COUNT(DISTINCT \"Client\") FROM \"Web_client_accelerator\" GROUP BY \"Client\";  SELECT COUNT(DISTINCT \"Client\") FROM \"Web_client_accelerator\" GROUP BY \"Client\"  ORDER BY 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 78,
+    "db_id": "shop_membership",
+    "gold_sql": "SELECT count(*) FROM purchase AS T1 JOIN member AS T2 ON T1.member_id  =  T2.member_id WHERE T2.level  =  6",
+    "pred_sql": "SELECT SUM(total_pounds) FROM purchase WHERE Level = 6",
+    "generated_raw": "SELECT SUM(total_pounds) FROM purchase WHERE Level = 6;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 79,
+    "db_id": "gymnast",
+    "gold_sql": "SELECT count(DISTINCT Hometown) FROM people",
+    "pred_sql": "SELECT DISTINCT hometown FROM people",
+    "generated_raw": "SELECT DISTINCT hometown FROM people;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 80,
+    "db_id": "department_store",
+    "gold_sql": "SELECT payment_method_code ,  count(*) FROM customers GROUP BY payment_method_code",
+    "pred_sql": "SELECT `payment_method_code` FROM `Customer_Orders` WHERE `order_status_code` = '1' GROUP BY `payment_method_code` ORDER BY `order_id` ASC",
+    "generated_raw": "SELECT `payment_method_code` FROM `Customer_Orders` WHERE `order_status_code` = '1' GROUP BY `payment_method_code` ORDER BY `order_id` ASC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 81,
+    "db_id": "e_learning",
+    "gold_sql": "SELECT personal_name FROM Course_Authors_and_Tutors INTERSECT SELECT personal_name FROM Students",
+    "pred_sql": "SELECT `personal_name` FROM `Course_Authors_and_Tutors` JOIN `Students` ON `Course_Authors_and_Tutors`.`author_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id",
+    "generated_raw": "SELECT `personal_name` FROM `Course_Authors_and_Tutors` JOIN `Students` ON `Course_Authors_and_Tutors`.`author_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id` JOIN `Students` ON `Students`.`student_id` = `Students`.`student_id",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 82,
+    "db_id": "storm_record",
+    "gold_sql": "SELECT sum(number_deaths) ,  sum(damage_millions_USD) FROM storm WHERE max_speed  >  (SELECT avg(max_speed) FROM storm)",
+    "pred_sql": "SELECT SUM(Deaths) AS Total_Deaths, SUM(Damage) AS Total_Damage FROM affected_region WHERE Storm_ID IN (SELECT Storm_ID FROM storm WHERE Max_speed > AVG(Max_speed)) GROUP BY Storm_ID ORDER BY Total_Damage DESC",
+    "generated_raw": "SELECT SUM(Deaths) AS Total_Deaths, SUM(Damage) AS Total_Damage FROM affected_region WHERE Storm_ID IN (SELECT Storm_ID FROM storm WHERE Max_speed > AVG(Max_speed)) GROUP BY Storm_ID ORDER BY Total_Damage DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 83,
+    "db_id": "scientist_1",
+    "gold_sql": "SELECT sum(T2.hours) FROM assignedto AS T1 JOIN projects AS T2 ON T1.project  =  T2.code JOIN scientists AS T3 ON T1.scientist  =  T3.SSN WHERE T3.name  =  'Michael Rogers' OR T3.name  =  'Carol Smith'",
+    "pred_sql": "SELECT SUM(Hours) FROM Projects WHERE Scientist IN (SELECT Scientist FROM AssignedTo WHERE Scientist = 'Michael Rogers' OR Scientist = 'Carol Smith') GROUP BY Project",
+    "generated_raw": "SELECT SUM(Hours) FROM Projects WHERE Scientist IN (SELECT Scientist FROM AssignedTo WHERE Scientist = 'Michael Rogers' OR Scientist = 'Carol Smith') GROUP BY Project;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 84,
+    "db_id": "railway",
+    "gold_sql": "SELECT Working_year_starts FROM manager ORDER BY LEVEL DESC",
+    "pred_sql": "SELECT \"Manager_ID\",\"Working_year_starts\" FROM \"manager\" ORDER BY \"Working_year_starts\" DESC",
+    "generated_raw": "SELECT \"Manager_ID\",\"Working_year_starts\" FROM \"manager\" ORDER BY \"Working_year_starts\" DESC;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 85,
+    "db_id": "machine_repair",
+    "gold_sql": "SELECT Name FROM technician WHERE Team != \"NYY\"",
+    "pred_sql": "SELECT name FROM technician WHERE team!= 'NYY' ORDER BY name ASC",
+    "generated_raw": "SELECT name FROM technician WHERE team!= 'NYY' ORDER BY name ASC;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 86,
+    "db_id": "sports_competition",
+    "gold_sql": "SELECT DISTINCT Region FROM club ORDER BY Region ASC",
+    "pred_sql": "SELECT DISTINCT Region FROM club ORDER BY Region ASC",
+    "generated_raw": "SELECT DISTINCT Region FROM club ORDER BY Region ASC;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 87,
+    "db_id": "store_1",
+    "gold_sql": "SELECT country FROM customers WHERE first_name = \"Roberto\" AND last_name = \"Almeida\";",
+    "pred_sql": "SELECT country FROM customers WHERE first_name = 'Roberto' AND last_name = 'Almeida' ORDER BY country ASC LIMIT 1",
+    "generated_raw": "SELECT country FROM customers WHERE first_name = 'Roberto' AND last_name = 'Almeida' ORDER BY country ASC LIMIT 1;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 88,
+    "db_id": "perpetrator",
+    "gold_sql": "SELECT Country ,  COUNT(*) FROM perpetrator GROUP BY Country HAVING COUNT(*)  >=  2",
+    "pred_sql": "SELECT country FROM \"perpetrator\" GROUP BY country HAVING COUNT(*) >= 2 ORDER BY country ASC",
+    "generated_raw": "SELECT country FROM \"perpetrator\" GROUP BY country HAVING COUNT(*) >= 2 ORDER BY country ASC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 89,
+    "db_id": "college_1",
+    "gold_sql": "SELECT emp_fname ,  emp_lname FROM employee ORDER BY emp_dob LIMIT 1",
+    "pred_sql": "SELECT 1, 2 FROM 1 WHERE 1=1 ORDER BY 2  LIMIT 1",
+    "generated_raw": "SELECT 1, 2 FROM 1 WHERE 1=1 ORDER BY 2  LIMIT 1;\n\n###",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 90,
+    "db_id": "student_1",
+    "gold_sql": "SELECT count(*) FROM list AS T1 JOIN teachers AS T2 ON T1.classroom  =  T2.classroom WHERE T2.firstname  =  \"KAWA\" AND T2.lastname  =  \"GORDON\"",
+    "pred_sql": "SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON'",
+    "generated_raw": "SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON';<|end|><|assistant|> 1. SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON';\n2. 1. SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON';\n3. 1. SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON';\n4. 1. SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON';\n5. 1. SELECT COUNT(*) FROM teachers WHERE lastName = 'KAWA GORDON';",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 91,
+    "db_id": "party_host",
+    "gold_sql": "SELECT T3.Location ,  T2.Name FROM party_host AS T1 JOIN HOST AS T2 ON T1.Host_ID  =  T2.Host_ID JOIN party AS T3 ON T1.Party_ID  =  T3.Party_ID ORDER BY T2.Age",
+    "pred_sql": "SELECT Party_Theme, Location, Host_ID FROM party JOIN party_host ON party_host.Party_ID = party.Party_ID JOIN host ON party_host.Host_ID = host.Host_ID ORDER BY Host_ID ASC",
+    "generated_raw": "SELECT Party_Theme, Location, Host_ID FROM party JOIN party_host ON party_host.Party_ID = party.Party_ID JOIN host ON party_host.Host_ID = host.Host_ID ORDER BY Host_ID ASC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 92,
+    "db_id": "journal_committee",
+    "gold_sql": "SELECT date ,  theme ,  sales FROM journal EXCEPT SELECT T1.date ,  T1.theme ,  T1.sales FROM journal AS T1 JOIN journal_committee AS T2 ON T1.journal_ID  =  T2.journal_ID",
+    "pred_sql": "SELECT date, theme, sales FROM journal WHERE Editor_ID NOT IN (SELECT Editor_ID FROM editor WHERE Journal_ID IN (SELECT Journal_ID FROM journal_committee WHERE Work_Type = 'Other') GROUP BY Editor_ID) ORDER BY date DESC",
+    "generated_raw": "SELECT date, theme, sales FROM journal WHERE Editor_ID NOT IN (SELECT Editor_ID FROM editor WHERE Journal_ID IN (SELECT Journal_ID FROM journal_committee WHERE Work_Type = 'Other') GROUP BY Editor_ID) ORDER BY date DESC;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": false,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 93,
+    "db_id": "formula_1",
+    "gold_sql": "SELECT count(*) FROM results AS T1 JOIN races AS T2 ON T1.raceid = T2.raceid WHERE T2.name = \"Australian Grand Prix\" AND YEAR = 2009",
+    "pred_sql": "SELECT COUNT(*) FROM drivers WHERE raceId = 1 AND year = 2009",
+    "generated_raw": "SELECT COUNT(*) FROM drivers WHERE raceId = 1 AND year = 2009;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 94,
+    "db_id": "dorm_1",
+    "gold_sql": "SELECT count(*) FROM student AS T1 JOIN lives_in AS T2 ON T1.stuid  =  T2.stuid JOIN dorm AS T3 ON T3.dormid  =  T2.dormid WHERE T3.dorm_name  =  'Smith Hall' AND T1.sex  =  'F'",
+    "pred_sql": "SELECT COUNT(*) FROM Lives_in WHERE dormid = 1 AND gender = 'F' AND stuid = 1",
+    "generated_raw": "SELECT COUNT(*) FROM Lives_in WHERE dormid = 1 AND gender = 'F' AND stuid = 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 95,
+    "db_id": "college_1",
+    "gold_sql": "SELECT count(*) FROM professor WHERE prof_high_degree  =  'Ph.D.'",
+    "pred_sql": "SELECT COUNT(*) FROM PROFESSOR WHERE PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND",
+    "generated_raw": "SELECT COUNT(*) FROM PROFESSOR WHERE PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND PROF HIREDATE >= '2000-01-01' AND PROF HIREDATE < '2000-12-31' AND",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 96,
+    "db_id": "formula_1",
+    "gold_sql": "SELECT T2.name ,  T2.year FROM results AS T1 JOIN races AS T2 ON T1.raceid = T2.raceid JOIN drivers AS T3 ON T1.driverid = T3.driverid WHERE T3.forename = \"Lewis\"",
+    "pred_sql": "SELECT name, year FROM races WHERE driverId IN (SELECT driverId FROM drivers WHERE surname = 'Lewis') ORDER BY year",
+    "generated_raw": "SELECT name, year FROM races WHERE driverId IN (SELECT driverId FROM drivers WHERE surname = 'Lewis') ORDER BY year;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "medium",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  },
+  {
+    "idx": 97,
+    "db_id": "driving_school",
+    "gold_sql": "SELECT T2.city FROM Customers AS T1 JOIN Addresses AS T2 ON T1.customer_address_id = T2.address_id GROUP BY T2.city ORDER BY count(*) DESC LIMIT 1;",
+    "pred_sql": "SELECT city FROM Customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1",
+    "generated_raw": "SELECT city FROM Customers GROUP BY city ORDER BY COUNT(*) DESC LIMIT 1;",
+    "execution_match": false,
+    "exact_match": false,
+    "difficulty": "hard",
+    "components": {
+      "select": false,
+      "where": true,
+      "group_by": false,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 98,
+    "db_id": "cre_Drama_Workshop_Groups",
+    "gold_sql": "SELECT count(*) FROM CUSTOMERS",
+    "pred_sql": "SELECT COUNT(*) FROM Customers",
+    "generated_raw": "SELECT COUNT(*) FROM Customers;",
+    "execution_match": true,
+    "exact_match": true,
+    "difficulty": "easy",
+    "components": {
+      "select": true,
+      "where": true,
+      "group_by": true,
+      "having": true,
+      "order_by": true
+    }
+  },
+  {
+    "idx": 99,
+    "db_id": "ship_mission",
+    "gold_sql": "SELECT TYPE ,  Nationality FROM ship",
+    "pred_sql": "SELECT type, nationality FROM ship WHERE type!= 'Unknown' AND nationality!= 'Unknown' ORDER BY type, nationality",
+    "generated_raw": "SELECT type, nationality FROM ship WHERE type!= 'Unknown' AND nationality!= 'Unknown' ORDER BY type, nationality;",
+    "execution_match": true,
+    "exact_match": false,
+    "difficulty": "easy",
+    "components": {
+      "select": false,
+      "where": false,
+      "group_by": true,
+      "having": true,
+      "order_by": false
+    }
+  }
+]

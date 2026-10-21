@@ -1,0 +1,69 @@
+{
+  "model_type": "qwen_4bit",
+  "checkpoint": "/kaggle/input/datasets/dhruveshbhalekar/qwen-rank-4/runs/qwen_4bit_matched/final",
+  "eval_split": "dev",
+  "total_examples": 100,
+  "execution_accuracy": 57.0,
+  "exact_match": 30.0,
+  "ex_correct": 57,
+  "em_correct": 30,
+  "component_scores": {
+    "group_by": {
+      "correct": 81,
+      "total": 100,
+      "accuracy": 81.0
+    },
+    "having": {
+      "correct": 97,
+      "total": 100,
+      "accuracy": 97.0
+    },
+    "order_by": {
+      "correct": 76,
+      "total": 100,
+      "accuracy": 76.0
+    },
+    "select": {
+      "correct": 61,
+      "total": 100,
+      "accuracy": 61.0
+    },
+    "where": {
+      "correct": 58,
+      "total": 100,
+      "accuracy": 58.0
+    }
+  },
+  "difficulty_breakdown": {
+    "easy": {
+      "total": 42,
+      "ex_correct": 34,
+      "ex_accuracy": 80.95,
+      "em_correct": 25,
+      "em_accuracy": 59.52
+    },
+    "medium": {
+      "total": 40,
+      "ex_correct": 14,
+      "ex_accuracy": 35.0,
+      "em_correct": 5,
+      "em_accuracy": 12.5
+    },
+    "hard": {
+      "total": 14,
+      "ex_correct": 8,
+      "ex_accuracy": 57.14,
+      "em_correct": 0,
+      "em_accuracy": 0.0
+    },
+    "extra": {
+      "total": 4,
+      "ex_correct": 1,
+      "ex_accuracy": 25.0,
+      "em_correct": 0,
+      "em_accuracy": 0.0
+    }
+  },
+  "eval_time_sec": 508.2,
+  "peak_gpu_mem_gb": 1.7
+}

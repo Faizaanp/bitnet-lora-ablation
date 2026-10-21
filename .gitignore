@@ -1,0 +1,27 @@
+# Data (Spider, processed jsonl, task datasets)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Model artifacts & checkpoints (tracked in Drive, not git)
+runs/
+checkpoints/
+*.gguf
+*.safetensors
+*.bin
+adapter_model.safetensors
+
+# Colab / Drive sync scratch
+.gdrive/
+colab-logs/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
