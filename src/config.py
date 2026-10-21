@@ -128,3 +128,27 @@ METRICS_FIELDS = [
     "training_time_sec", "peak_gpu_mem_gb", "adapter_size_mb",
     "environment",
 ]
+
+# =============================================================================
+# V2 — Experimental backbone (spec §5, design doc 2026-10-21)
+# =============================================================================
+
+# Multi-seed finalists: spec §5.2 — mean±std + significance tests
+SEEDS = [42, 123, 456]
+
+# Fixed hyperparameter-selection sample: spec §5.1 — 100 examples, stratified,
+# seed-locked ONCE and never regenerated (indices recorded in manifest).
+VAL_SAMPLE_SIZE = 100
+VAL_SAMPLE_SEED = 42          # NEVER change — comparability across all runs
+
+# Spider official dev set size (verified at data-prep time; see runbooks)
+FULL_DEV_SIZE = 1034
+
+# Engines for eval/benchmark (spec §6)
+ENGINES = ["eager", "compile"]
+
+# V2 metrics record — superset of v1 METRICS_FIELDS (spec §11)
+V2_METRICS_FIELDS = METRICS_FIELDS + [
+    "engine", "energy_j_per_prompt", "adapter_format",
+    "checkpoint_epoch", "val_ex_history",
+]
