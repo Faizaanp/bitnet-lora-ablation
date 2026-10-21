@@ -128,8 +128,9 @@ tracked in git as the permanent recovery source for v1 data.
 
 ### 5.0 Environment
 
-- 1× NVIDIA L4 24 GB (Colab). BF16 native; `torch.compile` enabled by
-  default for eval/benchmark paths (pilot-verified, §12 risks).
+- 1× NVIDIA L4 (Colab). **~22.5 GB usable VRAM** (Colab reserves part of
+  the 24 GB). BF16 native; `torch.compile` enabled by default for
+  eval/benchmark paths (pilot-verified, §12 risks).
 - Current `transformers`, `peft`, `trl`, `bitsandbytes`, `datasets`.
 - All runs resumable; checkpoints + logs synced to Google Drive; CU spend
   logged per session in `results/cu-log.md`.
@@ -249,27 +250,76 @@ result. No equivalent quantification exists in current literature.
 
 ---
 
-## 9. Contribution B — Multi-Task Blueprint Transfer
+## 9. Contribution B — Multi-Task Blueprint Transfer (expanded)
 
-**Question (RQ7):** does "rank-4, attention-only, lr=1e-4" generalize?
+**Question (RQ7):** is "rank-4, attention-only, lr=1e-4" a *ternary-model
+property* (replicates across tasks) or a *Text-to-SQL accident* (does not
+transfer)? Either answer is a publishable finding; the comparison is always
+BitNet-best-recipe vs. Qwen-4-bit-matched under identical discipline.
 
-Tasks (chosen for small size, fast training, unambiguous metrics):
+### 9.1 Task selection criteria
 
-1. **Structured extraction** — text → JSON key-value extraction on a
-   standard information-extraction dataset; metric: field-level F1.
-2. **Classification** — a standard classification benchmark (e.g., AG News
-   or Banking77 subset); metric: accuracy.
+1. **Structured-output regime relevant:** one generation task with multi-field
+   structured output (extraction), one single-label task (classification) —
+   spanning the two regimes the reviewer named.
+2. **Small enough** for ≤30 min/run on L4 at ≤5k training examples
+   (short outputs → cheap training and evaluation).
+3. **Standard benchmark** with an unambiguous, scripted metric (no manual
+   judgment, no LLM-judge variance).
+4. **Comparable contamination exposure** for both models (public pre-2024
+   datasets — same caveat as Spider; we compare *adaptation deltas*
+   (zero-shot → fine-tuned per model), not absolute SOTA).
 
-Design, per task per model (BitNet best-recipe transfer, Qwen matched):
+### 9.2 Selected tasks (primary, with fallbacks)
 
-- Mini-grid: rank ∈ {4, 16} × modules ∈ {attn-only, all} @ lr 1e-4,
-  seed 42 → 4 runs; then winner + 2 extra seeds.
-- Same prompt/completion-only masking and evaluation discipline as Spider.
-- Both directions are publishable findings: replication ⇒ general ternary
-  blueprint property; divergence ⇒ task-dependent tuning required.
+| Slot | Primary | Format | Metric | Approx. size |
+|---|---|---|---|---|
+| Extraction | **CoNLL2003 NER as JSON generation** | sentence → `{"entities": [{"type": T, "text": S}]}` (types: PER/ORG/LOC/MISC given in prompt) | entity-level F1 (exact span + type; seqeval-equivalent) | ≈14k train (subsample 5k, seed-locked), ≈3.25k test (subsample 1k, seed-locked) |
+| Classification | **Banking77 intent classification** | query → exact label string (all 77 labels listed in prompt) | accuracy (exact string match after normalization) | ≈10k train (subsample 5k, seed-locked), ≈3.08k test (full) |
+| Fallback extraction | MIT Restaurant slot filling | utterance → slot:value JSON | slot F1 | ≈9k sentences total |
+| Fallback classification | TREC-50 / AG News | question → label | accuracy | ≈5.5k / 120k train |
 
-**Estimated compute:** ≈ 18–24 short training runs + evals ≈ 30–40 GPU-h
-(month 1 tail or early month 2).
+Rationale: CoNLL03-as-JSON is the closest analog to Text-to-SQL (multi-span
+structured generation with a strict, scripted eval); Banking77 is
+fine-grained (77 classes), so it discriminates model precision — saturated
+4-class tasks (AG News) would not. Exact dataset counts are printed and
+verified by the Phase-3 data-audit script at load time; mismatches with this
+table are logged and the table corrected.
+
+### 9.3 Prompt format (mirrors Spider discipline)
+
+Same `### Task / ### Schema / ### Input / ### Output:` skeleton as Spider:
+- Extraction schema section lists entity types + the JSON output contract;
+- Classification schema section lists the 77 labels; output must be the
+  exact label string.
+Completion-only loss masking (`### Output:` template) identical to Spider
+training. Generation stopped at first `}` / newline / `###` (extraction) or
+first newline (classification); strict-parse with **no retries, no
+resampling** — malformed output scores 0 (failure analysis reported).
+
+### 9.4 Experimental grid (per task × per model)
+
+| Step | Configs | Runs |
+|---|---|---|
+| Mini-sweep (seed 42) | rank ∈ {4, 16} × modules ∈ {attn-only, all} @ lr 1e-4 | 4 |
+| Winner seeds | winner + seeds 123, 456 | +2 |
+| Zero-shot | base BitNet, base Qwen 4-bit (same prompts) | eval-only |
+
+Per model per task: 6 training runs + zero-shot evals ⇒ **24 short training
+runs + evals total** (BitNet + Qwen × 2 tasks). Test-set evaluation for all;
+predictions archived per-example for significance tests (§11).
+
+### 9.5 Outcomes & reporting
+
+- Transfer verdict per task: does r4/attn-only beat r16/all on ternary
+  weights, as on Spider? (Δ EX/F1 between cells, with seed variance on
+  winners.)
+- Adaptation-delta table: zero-shot → fine-tuned gain per model per task.
+- Failure-mode analysis on extraction (span boundary errors vs. type errors
+  vs. JSON-format failures) — connects to the ternary-precision story.
+
+**Estimated compute:** ≈24 short runs + evals ≈ 30–40 GPU-h (short-sequence
+tasks; month-1 tail or early month 2).
 
 ---
 
@@ -348,9 +398,9 @@ Design, per task per model (BitNet best-recipe transfer, Qwen matched):
 
 ## 16. Deferred Decisions (revisit at Phase 2 checkpoint)
 
-- Exact extraction/classification datasets for Contribution B (shortlist
-  at Phase 3 kickoff; criteria: ≤5k train examples, ≤30 min/run on L4,
-  standard published metric).
+- ~~Multi-task dataset selection~~ — resolved: CoNLL03-as-JSON (extraction) +
+  Banking77 (classification) with fallbacks, per §9.2.
 - Whether Qwen gets a BF16 (non-quantized) third arm in C — only if CU headroom.
 - Final venue (journal vs. workshop) — after Phase 2 data lands.
 - arXiv preprint timing (after venue decision, to respect anonymities).
+- Whether stretch goals D/F proceed (month-2 CU thresholds per §10).
