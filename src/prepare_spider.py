@@ -160,6 +160,41 @@ def format_full_example(schema: str, question: str, sql: str) -> str:
     return format_prompt(schema, question) + sql.strip()
 
 
+def stratified_sample_indices(examples: list, k: int, seed: int) -> list:
+    """Deterministic, difficulty-stratified index selection (spec §5.1).
+
+    Quota per difficulty tier = round(k * tier_share), adjusted so the
+    total equals k exactly. Selection within a tier uses seeded RNG over
+    the tier's positional indices. Returns POSITIONS into `examples`.
+    """
+    by_tier = {}
+    for pos, ex in enumerate(examples):
+        tier = ex.get("difficulty") or "unknown"
+        by_tier.setdefault(tier, []).append(pos)
+
+    total = len(examples)
+    quotas = {}
+    assigned = 0
+    tiers = sorted(by_tier.keys())
+    for tier in tiers:
+        q = int(round(k * len(by_tier[tier]) / total))
+        quotas[tier] = min(q, len(by_tier[tier]))
+        assigned += quotas[tier]
+    # fix rounding drift on the largest tier
+    if assigned != k and tiers:
+        biggest = max(tiers, key=lambda t: len(by_tier[t]))
+        room = len(by_tier[biggest]) - quotas[biggest]
+        need = min(abs(k - assigned), room)
+        quotas[biggest] += need if assigned < k else -need
+
+    rng = random.Random(seed)
+    picked = []
+    for tier in tiers:
+        tier_positions = sorted(by_tier[tier])
+        picked.extend(rng.sample(tier_positions, quotas[tier]))
+    return sorted(picked)
+
+
 # ---------------------------------------------------------------------------
 # Spider Loading
 # ---------------------------------------------------------------------------
@@ -258,6 +293,7 @@ def load_spider(spider_dir: str):
                 "prompt": format_prompt(schema, question),
                 "db_id": db_id,
                 "gold_sql": sql.strip(),
+                "difficulty": item.get("difficulty", ""),
                 "dataset": "spider",
                 "db_path": db_path or "",
             })
@@ -434,6 +470,48 @@ def main():
     with open(split_path, "w") as f:
         json.dump(split_info, f, indent=2)
     print(f"  Split info saved to {split_path}")
+
+    # Fixed hyperparameter-selection sample (spec §5.1) — NEVER regenerate
+    val_examples = []
+    with open(os.path.join(args.output_dir, "spider_val.jsonl")) as f:
+        for line in f:
+            if line.strip():
+                val_examples.append(json.loads(line))
+
+    picked = stratified_sample_indices(
+        val_examples, cfg.VAL_SAMPLE_SIZE, seed=cfg.VAL_SAMPLE_SEED
+    )
+    sample_path = os.path.join(args.output_dir, "val_sample_100.jsonl")
+    with open(sample_path, "w", encoding="utf-8") as f:
+        for i in picked:
+            f.write(json.dumps(val_examples[i], ensure_ascii=False) + "\n")
+
+    manifest = {
+        "source_split": "val",
+        "size": len(picked),
+        "seed": cfg.VAL_SAMPLE_SEED,
+        "indices": picked,
+        "note": "fixed once; NEVER regenerate — comparability (spec 5.1)",
+    }
+    with open(os.path.join(args.output_dir, "sample_manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+
+    print(f"  Fixed eval sample: {len(picked)} -> {sample_path}")
+    print(f"  Manifest: sample_manifest.json")
+
+    dev_count = 0
+    with open(os.path.join(args.output_dir, "spider_dev.jsonl")) as f:
+        for line in f:
+            if line.strip():
+                dev_count += 1
+    audit = {
+        "train": len(train), "val": len(val), "dev": dev_count,
+        "sample": len(picked),
+        "dev_size_matches_constant": dev_count == cfg.FULL_DEV_SIZE,
+    }
+    with open(os.path.join(args.output_dir, "data_audit.json"), "w") as f:
+        json.dump(audit, f, indent=2)
+    print(f"  Data audit: {json.dumps(audit)}")
 
     # Summary
     print(f"\n{'='*60}")
