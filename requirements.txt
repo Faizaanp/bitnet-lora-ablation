@@ -1,0 +1,9 @@
+# --- Local CPU test environment (also works on Colab GPU) ---
+torch>=2.4
+transformers>=4.51
+peft>=0.13
+datasets>=2.20
+trl>=0.11
+accelerate>=0.34
+bitsandbytes>=0.44; platform_system != "Windows" or python_version >= "3.9"
+pytest>=8.0
