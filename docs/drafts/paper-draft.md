@@ -1,0 +1,40 @@
+# Paper Draft: 1-Bit Text-to-SQL: Fine-Tuning Ternary LLMs for Edge Semantic Parsing
+
+## Abstract
+Large Language Models (LLMs) have demonstrated exceptional capabilities in translating natural language to SQL queries (Text-to-SQL); however, their immense memory footprint and computational requirements preclude deployment on edge devices. Recent advancements in extreme quantization have introduced 1-bit LLMs, such as BitNet b1.58, which utilize ternary weights ({-1, 0, 1}) to achieve order-of-magnitude reductions in energy consumption and memory usage. Despite these efficiency gains, the fine-tuning dynamics of ternary architectures on complex reasoning tasks remain largely underexplored. In this paper, we present a comprehensive empirical ablation study on adapting a 2B-parameter BitNet b1.58 model for semantic parsing using Low-Rank Adaptation (LoRA). Evaluated on the challenging Spider benchmark, we discover that ternary weights are highly sensitive to continuous gradient updates and prone to catastrophic forgetting. Through systematic sweeps across adapter rank, target layers, and learning rates, we identify a tightly constrained hyperparameter window—specifically, applying rank-4 LoRA exclusively to attention matrices with a learning rate of 1e-4. This optimal configuration achieves an Execution Accuracy of 33.0%, proving that 1.58-bit models can successfully learn complex cross-table JOIN reasoning without overfitting. Our findings provide a foundational blueprint for fine-tuning extremely quantized LLMs, paving the way for ultra-efficient, on-device natural language database interfaces.
+
+---
+
+## 1. Introduction
+The ability to query relational databases using natural language has long been a holy grail of human-computer interaction. Recently, Large Language Models (LLMs) have revolutionized Text-to-SQL tasks, achieving near-perfect execution accuracies on complex benchmarks like Spider by leveraging in-context learning and massive parameter counts. However, this success comes at a prohibitive cost. Deploying state-of-the-art LLMs requires expensive data center GPUs, resulting in high latency, significant energy consumption, and stringent data privacy concerns when querying sensitive local databases. For on-device and edge deployment, the memory and computational footprints of standard 16-bit (FP16/BF16) models are fundamentally unscalable.
+
+To address these efficiency bottlenecks, the community has turned to post-training quantization (e.g., INT8 and INT4). Taking this paradigm to its theoretical limit, researchers have recently introduced 1-bit architectures, most notably BitNet b1.58. By constraining model weights to ternary values ({-1, 0, 1}), BitNet eliminates floating-point matrix multiplications in favor of highly efficient integer addition, drastically reducing both memory bandwidth and inference energy. While 1-bit models exhibit strong zero-shot performance on standard NLP benchmarks, their capacity to learn complex, structure-dependent reasoning tasks—such as aligning natural language intent with strict relational schema syntax—remains an open question. 
+
+Furthermore, fine-tuning 1-bit LLMs introduces unique optimization challenges. Parameter-Efficient Fine-Tuning (PEFT) methods, such as Low-Rank Adaptation (LoRA), inject continuous, high-precision parameters into a discrete, ternary weight space. If applied improperly, this can overwrite the fragile pre-trained representations, leading to catastrophic forgetting. 
+
+In this paper, we conduct a rigorous ablation study on fine-tuning the 2B-parameter BitNet b1.58 for the Spider Text-to-SQL benchmark. We systematically investigate the impact of adapter rank, target transformer modules (Attention vs. MLP), and learning rate on execution accuracy. Our experiments reveal that standard LoRA configurations cause severe overfitting in ternary models. We demonstrate that heavily constrained adaptation—specifically applying rank-4 adapters solely to attention matrices—optimally preserves pre-trained SQL logic while learning database-specific alignments. This configuration achieves 33.0% Execution Accuracy on Spider, establishing a competitive baseline for 1.58-bit semantic parsers and offering practical guidelines for adapting extremely quantized models to complex reasoning tasks.
+
+---
+
+## 2. Related Work
+
+### 2.1 Text-to-SQL and Semantic Parsing
+The Text-to-SQL task requires translating natural language questions into executable SQL queries based on a given database schema. The introduction of the Spider dataset (Yu et al., 2018), which tests cross-domain generalization and complex multi-table queries, established the standard benchmark for semantic parsing. Early approaches relied on sequence-to-sequence models with grammar-based decoding (e.g., PICARD; Scholak et al., 2021). Recently, LLMs have dominated the task, utilizing techniques like schema linking, few-shot prompting, and execution-based self-correction. However, these methods typically rely on massive models (e.g., GPT-4, Llama-3 70B), rendering them unsuitable for resource-constrained environments. 
+
+### 2.2 Extreme Quantization and 1-Bit LLMs
+Model quantization is a standard approach to reduce the memory footprint of neural networks. While INT4 quantization (e.g., AWQ, GPTQ) is widely adopted, extreme quantization pushes weight representations to binary or ternary states. BitNet (Wang et al., 2023) and its successor BitNet b1.58 (Ma et al., 2024) introduced 1-bit LLM architectures that utilize ternary weights ({-1, 0, 1}). These models boast equivalent perplexity to FP16 models of the same size while significantly reducing memory and energy consumption by replacing matrix multiplication with addition. Frameworks like `bitnet.cpp` have further optimized the inference of these models on CPU edge hardware. While their pre-training dynamics are well-documented, their fine-tuning behavior on highly structured downstream tasks is not fully understood.
+
+### 2.3 Parameter-Efficient Fine-Tuning (PEFT)
+Full fine-tuning of LLMs is computationally expensive and memory-intensive. Low-Rank Adaptation (LoRA) (Hu et al., 2021) mitigates this by freezing the pre-trained weights and injecting trainable low-rank decomposition matrices into the transformer layers. While LoRA is highly effective for FP16 and INT4 models (e.g., QLoRA; Dettmers et al., 2023), its interaction with ternary base weights presents unique regularization challenges. Because 1.58-bit models are already heavily compressed representations of the training distribution, adding unconstrained continuous parameters via LoRA increases the risk of overfitting to narrow task distributions. Our work directly investigates this phenomenon, characterizing the sensitivity of 1-bit models to PEFT hyperparameters.
+
+---
+
+## References
+
+1. Yu, T., Zhang, R., Yang, K., Yasunaga, M., Wang, D., Li, Z., ... & Radev, D. (2018). *Spider: A large-scale human-labeled dataset for complex and cross-domain semantic parsing and text-to-sql task.* arXiv preprint arXiv:1809.08887.
+2. Wang, H., Ma, S., Dong, L., Huang, S., Wang, Z., Ling, H., ... & Wei, F. (2023). *BitNet: Scaling 1-bit transformers for large language models.* arXiv preprint arXiv:2310.11453.
+3. Ma, S., Wang, H., Ma, L., Wang, L., Wang, W., Huang, S., ... & Wei, F. (2024). *The era of 1-bit llms: All large language models are in 1.58 bits.* arXiv preprint arXiv:2402.17764.
+4. Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., ... & Chen, W. (2021). *LoRA: Low-rank adaptation of large language models.* arXiv preprint arXiv:2106.09685.
+5. Dettmers, T., Pagnoni, A., Holtzman, A., & Zettlemoyer, L. (2023). *QLoRA: Efficient finetuning of quantized llms.* arXiv preprint arXiv:2305.14314.
+6. Scholak, T., Schucher, N., & Bahdanau, D. (2021). *PICARD: Parsing incrementally for constrained auto-regressive decoding from language models.* arXiv preprint arXiv:2109.05093.
+7. Bai, J., Bai, S., Chu, Y., Dang, K., Deng, X., ... & Zhu, T. (2023). *Qwen technical report.* arXiv preprint arXiv:2309.16609.

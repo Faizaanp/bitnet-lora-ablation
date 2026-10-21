@@ -1,0 +1,130 @@
+"""
+Configuration defaults for BitNet LoRA ablation study.
+
+All parameters here are DEFAULTS that can be overridden via CLI arguments.
+This is deliberately different from the old training_config.py which hard-coded
+values — the ablation study needs every hyperparameter to be sweepable.
+
+Baseline LR rationale:
+    - QLoRA paper (Dettmers et al., 2023): 2e-4 default
+    - Original LoRA paper (Hu et al., 2021): 1e-4 to 3e-4
+    - BitNet has ternary weights with potentially noisier gradients through
+      the quantization function, suggesting a slightly lower LR.
+    - We use 1e-4 as the conservative baseline, with sweep testing 5e-5, 1e-4, 2e-4.
+"""
+
+# =============================================================================
+# Model Identifiers
+# =============================================================================
+BITNET_MODEL_ID = "microsoft/bitnet-b1.58-2B-4T-bf16"
+QWEN_MODEL_ID = "Qwen/Qwen2.5-3B"
+
+# =============================================================================
+# LoRA Defaults
+# =============================================================================
+DEFAULT_RANK = 8
+DEFAULT_ALPHA_MULTIPLIER = 2      # alpha = 2 * rank
+DEFAULT_DROPOUT = 0.05
+DEFAULT_BIAS = "none"
+
+# Target module groups
+ATTENTION_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj"]
+MLP_MODULES = ["gate_proj", "up_proj", "down_proj"]
+ALL_MODULES = ATTENTION_MODULES + MLP_MODULES
+
+# =============================================================================
+# Training Defaults
+# =============================================================================
+DEFAULT_LR = 1e-4                 # Conservative for ternary weights (see docstring)
+DEFAULT_OPTIMIZER = "adamw_torch"
+DEFAULT_SCHEDULER = "cosine"
+DEFAULT_WARMUP_STEPS = 50
+DEFAULT_MAX_SEQ_LENGTH = 2048     # BitNet max context = 4096, we use half
+DEFAULT_NUM_EPOCHS = 1            # 1 epoch; user said 1 or 2 max
+DEFAULT_SEED = 42
+DEFAULT_MAX_GRAD_NORM = 1.0
+DEFAULT_WEIGHT_DECAY = 0.01
+
+# Batch size — constrained by T4 15GB VRAM
+# BitNet BF16: ~11.58 GB per micro-batch → must use batch=1
+BITNET_MICRO_BATCH = 1
+BITNET_GRAD_ACCUM = 8             # × 2 GPUs = effective batch 16
+
+# Qwen 4-bit: more comfortable on T4
+QWEN_MICRO_BATCH = 2
+QWEN_GRAD_ACCUM = 4              # × 2 GPUs = effective batch 16
+
+# =============================================================================
+# Data Splits
+# =============================================================================
+VALIDATION_RATIO = 0.20           # 80/20 train/val split
+VALIDATION_SEED = 42              # Fixed permanently — never change
+SPLIT_STRATIFY = True             # Stratify by db_id if possible
+
+# =============================================================================
+# Prompt Template (identical for both models)
+# =============================================================================
+PROMPT_TEMPLATE = """### Task: Generate SQL query for the given question.
+
+### Database Schema:
+{schema}
+
+### Question:
+{question}
+
+### SQL:
+"""
+
+RESPONSE_TEMPLATE = "\n### SQL:\n"
+
+# =============================================================================
+# Inference / Evaluation
+# =============================================================================
+DEFAULT_MAX_NEW_TOKENS = 256
+WARMUP_EXAMPLES = 3
+BENCHMARK_N = 200                 # Number of examples for speed benchmarks
+
+# =============================================================================
+# Kaggle Paths
+# =============================================================================
+DEFAULT_SPIDER_DIR = "/kaggle/input/spider"
+DEFAULT_DATA_DIR = "/kaggle/working/data"
+DEFAULT_OUTPUT_DIR = "/kaggle/working/runs"
+DEFAULT_RESULTS_DIR = "/kaggle/working/results"
+DEFAULT_FIGURES_DIR = "/kaggle/working/figures"
+DEFAULT_BITNET_DIR = "/kaggle/working/BitNet"
+
+# =============================================================================
+# Sweep Configurations (for reference / run_sweep.sh)
+# =============================================================================
+RANK_SWEEP = [4, 8, 16, 32]
+
+TARGET_SWEEP = {
+    "attention": ATTENTION_MODULES,
+    "mlp": MLP_MODULES,
+    "all": ALL_MODULES,
+}
+
+LR_SWEEP_MULTIPLIERS = [0.5, 1.0, 2.0]  # Applied to DEFAULT_LR
+
+MULTI_SEED = [42, 123, 456]
+
+# =============================================================================
+# Logging
+# =============================================================================
+LOGGING_STEPS = 10
+SAVE_STRATEGY = "epoch"
+
+# =============================================================================
+# Metrics Schema (every run must record these)
+# =============================================================================
+METRICS_FIELDS = [
+    "run_id", "model", "model_revision", "dataset", "split", "seed",
+    "rank", "target_modules", "alpha", "dropout", "learning_rate",
+    "batch_size", "grad_accum", "max_seq_len", "num_epochs", "steps",
+    "trainable_params", "trainable_pct", "total_params",
+    "final_train_loss", "final_val_loss",
+    "execution_accuracy", "exact_match",
+    "training_time_sec", "peak_gpu_mem_gb", "adapter_size_mb",
+    "environment",
+]
