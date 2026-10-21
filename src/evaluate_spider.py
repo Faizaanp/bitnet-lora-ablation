@@ -25,6 +25,8 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from sql_logic import normalize_sql, extract_sql, classify_difficulty  # noqa: F401
+
 import torch
 from peft import PeftModel
 from transformers import (
@@ -66,30 +68,6 @@ def get_sql_stopping_criteria(tokenizer) -> StoppingCriteriaList:
             stop_ids.append(ids[-1])   # last sub-token of the string
     return StoppingCriteriaList([SQLStoppingCriteria(stop_ids)])
 # ---------------------------------------------------------------------------
-
-def normalize_sql(sql: str) -> str:
-    """Normalize SQL for exact-match comparison."""
-    sql = sql.lower().strip().rstrip(";").strip()
-    sql = re.sub(r"\s+", " ", sql)
-    return sql
-
-
-def extract_sql(generated_text: str) -> str:
-    """Extract SQL from generated text, handling extra output."""
-    text = generated_text.strip()
-    if ";" in text:
-        text = text.split(";")[0].strip()
-    lines = text.split("\n")
-    sql_lines = []
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        if line.startswith("###") or (line.startswith("--") and "explanation" in line.lower()):
-            break
-        sql_lines.append(line)
-    return " ".join(sql_lines).strip()
-
 
 # ---------------------------------------------------------------------------
 # Metrics
@@ -181,63 +159,6 @@ def analyze_sql_components(pred_sql: str, gold_sql: str) -> dict:
             )
 
     return components
-
-
-# ---------------------------------------------------------------------------
-# Difficulty Classification
-# ---------------------------------------------------------------------------
-
-def classify_difficulty(gold_sql: str) -> str:
-    """
-    Classify SQL difficulty based on query complexity.
-
-    Spider's official difficulty levels:
-    - Easy: No JOIN, no subquery, no GROUP BY, no ORDER BY, no HAVING
-    - Medium: Has JOIN or subquery, but not both complex
-    - Hard: Multiple JOINs, subqueries, GROUP BY + HAVING
-    - Extra Hard: Nested subqueries, INTERSECT/UNION/EXCEPT, very complex
-
-    This is an approximation. For exact labels, use Spider's official difficulty
-    annotations if available in dev.json.
-    """
-    sql = gold_sql.upper()
-
-    has_join = " JOIN " in sql
-    has_subquery = "SELECT" in sql[sql.find("FROM"):] if "FROM" in sql else False
-    has_group = "GROUP BY" in sql
-    has_having = "HAVING" in sql
-    has_order = "ORDER BY" in sql
-    has_set_op = any(op in sql for op in ["INTERSECT", "UNION", "EXCEPT"])
-    has_nested = sql.count("SELECT") >= 3
-
-    complexity = 0
-    if has_join:
-        complexity += 1
-    if has_subquery:
-        complexity += 1
-    if has_group:
-        complexity += 1
-    if has_having:
-        complexity += 1
-    if has_order:
-        complexity += 0.5
-    if has_set_op:
-        complexity += 2
-    if has_nested:
-        complexity += 2
-
-    join_count = sql.count(" JOIN ")
-    if join_count >= 2:
-        complexity += 1
-
-    if complexity <= 0.5:
-        return "easy"
-    elif complexity <= 2:
-        return "medium"
-    elif complexity <= 4:
-        return "hard"
-    else:
-        return "extra"
 
 
 # ---------------------------------------------------------------------------
