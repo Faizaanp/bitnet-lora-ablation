@@ -430,6 +430,48 @@ def generate_latex_tables(runs: list, output_dir: str):
 
 
 # ---------------------------------------------------------------------------
+# V2 Aggregation (spec §11)
+# ---------------------------------------------------------------------------
+
+def summarize_v2(results_dir: str):
+    """Aggregate v2 eval summaries into one table (spec §11)."""
+    import glob
+    rows = []
+    for path in sorted(glob.glob(os.path.join(results_dir, "**", "eval_summary*.json"),
+                                  recursive=True)):
+        with open(path) as f:
+            s = json.load(f)
+        cfg_path = os.path.join(os.path.dirname(path), "run_config.json")
+        cfg = {}
+        if os.path.exists(cfg_path):
+            with open(cfg_path) as f:
+                cfg = json.load(f)
+        rows.append({
+            "run_label": s.get("run_label", os.path.basename(os.path.dirname(path))),
+            "model_type": s.get("model_type", cfg.get("model_type", "?")),
+            "seed": s.get("seed", cfg.get("seed", "?")),
+            "split": s.get("eval_split", "?"),
+            "n": s.get("total_examples", "?"),
+            "EX": s.get("execution_accuracy", "?"),
+            "EM": s.get("exact_match", "?"),
+            "engine": s.get("engine", "eager"),
+            "zero_shot": s.get("zero_shot", False),
+        })
+    os.makedirs(results_dir, exist_ok=True)
+    with open(os.path.join(results_dir, "aggregate.json"), "w") as f:
+        json.dump(rows, f, indent=2)
+    if rows:
+        cols = list(rows[0].keys())
+        md = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+        for r in rows:
+            md.append("| " + " | ".join(str(r[c]) for c in cols) + " |")
+        with open(os.path.join(results_dir, "aggregate.md"), "w") as f:
+            f.write("\n".join(md) + "\n")
+    print(f"  Aggregated {len(rows)} eval summaries -> aggregate.json/.md")
+    return rows
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -516,6 +558,9 @@ def main():
     parser.add_argument("--output_dir", type=str, default="/kaggle/working/figures")
     parser.add_argument("--eval_dir", type=str, default="/kaggle/working/eval",
                         help="Directory containing eval/*/summary.json files")
+    parser.add_argument("--v2_results_dir", type=str, default="results/v2",
+                        help="v2 results dir: scanned recursively for eval_summary*.json; "
+                             "writes aggregate.json/.md (spec §11)")
     parser.add_argument("--find_top2", action="store_true",
                         help="Find top-2 finalists from sweep evals and print full-eval commands")
     args = parser.parse_args()
@@ -524,6 +569,11 @@ def main():
     if args.find_top2:
         find_top2_candidates(args.eval_dir, args.runs_dir)
         return
+
+    # v2: aggregate eval summaries across run labels (spec §11) — runs
+    # alongside (and independent of) the v1 run aggregation below.
+    print(f"\nAggregating v2 eval summaries...")
+    summarize_v2(args.v2_results_dir)
 
     os.makedirs(args.output_dir, exist_ok=True)
 
