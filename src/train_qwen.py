@@ -42,6 +42,8 @@ except ImportError:
 
 import config as cfg
 
+from train_callbacks import EpochEXCallback, build_sample
+
 
 def get_environment_info():
     import transformers
@@ -237,10 +239,20 @@ def train(args):
 
     loss_callback = LossCallback()
 
+    # v2: locked sample + db map for per-epoch val-EX (spec 5.1)
+    sample = build_sample(args.data_dir)
+    db_map = {}
+    for s in sample:
+        db_map[s["db_id"]] = s.get("db_path", "") or db_map.get(s["db_id"], "")
+    ex_callback = EpochEXCallback(
+        tokenizer=tokenizer, sample=sample, db_map=db_map,
+        output_dir=args.output_dir, max_new_tokens=128,
+    )
+
     trainer = Trainer(
         model=model, args=training_args,
         train_dataset=train_dataset, eval_dataset=val_dataset,
-        data_collator=data_collator, callbacks=[loss_callback],
+        data_collator=data_collator, callbacks=[loss_callback, ex_callback],
     )
     trainer.tokenizer = tokenizer
 
@@ -248,7 +260,20 @@ def train(args):
     print(f"  Effective batch: {effective_batch}, Seed: {args.seed}")
     print(f"  Starting training...\n")
 
-    train_result = trainer.train()
+    if args.resume:
+        last_ckpt = None
+        if os.path.isdir(args.output_dir):
+            cands = [d for d in os.listdir(args.output_dir)
+                     if d.startswith("checkpoint-")]
+            if cands:
+                last_ckpt = os.path.join(
+                    args.output_dir,
+                    sorted(cands, key=lambda d: int(d.split("-")[-1]))[-1],
+                )
+        print(f"  Resuming from: {last_ckpt}")
+        train_result = trainer.train(resume_from_checkpoint=last_ckpt)
+    else:
+        train_result = trainer.train()
     val_metrics = trainer.evaluate()
 
     final_dir = os.path.join(args.output_dir, "final")
@@ -288,6 +313,7 @@ def train(args):
         "trainable_pct": round(trainable_pct, 4),
         "final_train_loss": round(train_result.training_loss, 6),
         "final_val_loss": round(val_metrics.get("eval_loss", 0), 6),
+        "val_ex_history": ex_callback.history,
         "training_time_sec": round(run_time, 1),
         "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2),
         "adapter_size_mb": round(adapter_size_mb, 2),
@@ -324,6 +350,8 @@ def main():
     parser.add_argument("--max_seq_length", type=int, default=cfg.DEFAULT_MAX_SEQ_LENGTH)
     parser.add_argument("--num_epochs", type=int, default=cfg.DEFAULT_NUM_EPOCHS)
     parser.add_argument("--seed", type=int, default=cfg.DEFAULT_SEED)
+    parser.add_argument("--resume", action="store_true",
+                        help="resume from the latest Trainer checkpoint in output_dir")
 
     args = parser.parse_args()
     train(args)
