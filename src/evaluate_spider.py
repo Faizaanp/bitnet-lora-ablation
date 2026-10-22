@@ -165,7 +165,7 @@ def analyze_sql_components(pred_sql: str, gold_sql: str) -> dict:
 # Model Loading
 # ---------------------------------------------------------------------------
 
-def load_model(checkpoint_dir: str, model_type: str):
+def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="eager"):
     """Load base model + LoRA adapter."""
     print(f"\nLoading {model_type} model with LoRA from {checkpoint_dir}...")
 
@@ -198,9 +198,15 @@ def load_model(checkpoint_dir: str, model_type: str):
     tokenizer.pad_token = tokenizer.eos_token
     model.config.pad_token_id = tokenizer.eos_token_id
 
-    model = PeftModel.from_pretrained(model, checkpoint_dir)
+    if not zero_shot:
+        model = PeftModel.from_pretrained(model, checkpoint_dir)
     model.eval()
-
+    if engine == "compile" and torch.cuda.is_available():
+        try:
+            model = torch.compile(model, dynamic=True)
+            print("  torch.compile ENABLED for evaluation")
+        except Exception as e:  # noqa: BLE001
+            print(f"  [WARN] torch.compile failed ({e}); staying eager")
     tokenizer.padding_side = "left"
 
     print(f"  Loaded. Memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
@@ -232,7 +238,10 @@ def evaluate(args):
     print(f"Spider Evaluation — {args.model_type}")
     print(f"{'='*60}")
 
-    model, tokenizer = load_model(args.checkpoint_dir, args.model_type)
+    model, tokenizer = load_model(
+        args.checkpoint_dir, args.model_type,
+        zero_shot=getattr(args, "zero_shot", False), engine=args.engine,
+    )
 
     # Load eval data
     eval_path = os.path.join(args.data_dir, args.eval_split + ".jsonl")
@@ -249,14 +258,23 @@ def evaluate(args):
             if line.strip():
                 examples.append(json.loads(line))
 
-    # Optionally limit to a random subset for faster ablation sweeps
-    if args.max_examples and args.max_examples < len(examples):
-        import random
-        random.seed(42)
-        examples = random.sample(examples, args.max_examples)
-        print(f"  Evaluating on {len(examples)} examples (random subset) from {eval_path}")
+    # v2 sampling discipline (spec §5.1/5.2):
+    #   --max_examples 0        → full split (full-dev finals)
+    #   --use_sample_manifest   → the locked 100-example selection file
+    #   --max_examples N        → first N in file order (smoke runs only)
+    if getattr(args, "use_sample_manifest", False):
+        sample_path = os.path.join(args.data_dir, "val_sample_100.jsonl")
+        with open(sample_path) as f:
+            examples = [json.loads(l) for l in f if l.strip()]
+        print(f"  Locked val sample: {len(examples)} examples "
+              f"from {sample_path}")
+    elif args.max_examples and args.max_examples < len(examples):
+        examples = examples[: args.max_examples]
+        print(f"  [SMOKE] first {len(examples)} examples — NOT for paper "
+              f"numbers (spec 5.1)")
     else:
-        print(f"  Evaluating on {len(examples)} examples from {eval_path}")
+        print(f"  Evaluating on FULL split: {len(examples)} examples "
+              f"({args.eval_split})")
 
     # Build database path map
     db_map = build_db_path_map([args.spider_db_dir])
@@ -344,6 +362,8 @@ def evaluate(args):
 
         results.append({
             "idx": i,
+            "question": ex.get("question", "")[:200],
+            "prompt_chars": len(ex["prompt"]),
             "db_id": db_id,
             "gold_sql": gold_sql,
             "pred_sql": pred_sql,
@@ -397,6 +417,14 @@ def evaluate(args):
         "eval_time_sec": round(eval_time, 1),
         "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2),
     }
+    summary.update({
+        "engine": args.engine,
+        "zero_shot": bool(getattr(args, "zero_shot", False)),
+        "seed": getattr(args, "seed", None),
+        "run_label": args.run_label,
+        "checkpoint": args.checkpoint_dir,
+        "torch_version": torch.__version__,
+    })
 
     # Save
     os.makedirs(args.output_dir, exist_ok=True)
@@ -456,6 +484,17 @@ def main():
     parser.add_argument("--max_seq_length", type=int, default=None,
                         help="Override max input sequence length (default: from config = 2048). "
                              "Use 512 for faster evaluation on T4.")
+    parser.add_argument("--use_sample_manifest", action="store_true",
+                        help="evaluate on the locked val_sample_100.jsonl")
+    parser.add_argument("--engine", default="eager",
+                        choices=["eager", "compile"],
+                        help="inference engine for generation (spec §6)")
+    parser.add_argument("--zero_shot", action="store_true",
+                        help="evaluate base model WITHOUT LoRA adapter")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="recorded into summary for multi-seed bookkeeping")
+    parser.add_argument("--run_label", default="",
+                        help="free-form label recorded into summary")
 
     args = parser.parse_args()
 
