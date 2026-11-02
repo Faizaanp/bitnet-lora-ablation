@@ -150,9 +150,8 @@ def main():
 %cd /content
 !git clone --recursive https://github.com/microsoft/BitNet.git
 %cd BitNet
-!python setup_env.py --quant-type i2_s -hf microsoft/bitnet-b1.58-2B-4T-gguf
-!python run_inference.py models/BitNet-b1.58-2B-4T/ggml-model-i2_s.gguf \\
-    --prompt "The capital of France is" --gen 20
+!python setup_env.py -hr microsoft/BitNet-b1.58-2B-4T -q i2_s -md /content/models
+!python run_inference.py -m /content/models/ggml-model-i2_s.gguf -p "The capital of France is" -n 20
 # PASS: builds clean; generates >=5 tok/s on Colab CPU (record actual tok/s)
 
 # Gate 5b — llama.cpp TQ formats (QVAC fork)
