@@ -97,24 +97,39 @@ def main():
     all_ok &= gate("2b", g2b, f"manifest hash {h1} {'==' if g2b else '!='} {h2}")
 
     # ---------------------------------------------------------------- Gate 3
-    rc, _, _ = run(["python", "src/evaluate_spider.py",
-                    "--checkpoint_dir", f"{WORK}/runs/none", "--model_type", "bitnet",
-                    "--data_dir", f"{WORK}/data",
-                    "--spider_db_dir", f"{args.spider_dir}/database",
-                    "--output_dir", f"{WORK}/results/pilot",
-                    "--split", "val", "--max_examples", "5",
-                    "--zero_shot", "--run_label", "pilot_zero_shot"], timeout=600)
-    s = json.load(open(f"{WORK}/results/pilot/eval_summary_val.json"))
-    g3 = s.get("ex_correct", 0) >= 0 and s.get("total_examples") == 5
-    # degenerate-output guard: at least one non-error prediction
-    res = json.load(open(f"{WORK}/results/pilot/eval_results_val.json"))
-    degenerate = all(r.get("pred_sql", "") in ("", "!!!") for r in res)
-    g3 = g3 and not degenerate
-    all_ok &= gate(3, g3, f"EX={s.get('execution_accuracy')}% "
-                          f"degenerate={degenerate}")
+    eval_script = os.path.join(REPO, "src", "evaluate_spider.py")
+    print(f"\n  [debug] evaluate_spider.py path: {eval_script}")
+    print(f"  [debug] file exists: {os.path.isfile(eval_script)}")
+    if os.path.isfile(eval_script):
+        with open(eval_script) as _f:
+            _content = _f.read()
+        print(f"  [debug] has --zero_shot flag: {'--zero_shot' in _content}")
+        print(f"  [debug] has --run_label flag: {'--run_label' in _content}")
+        print(f"  [debug] file size: {os.path.getsize(eval_script)} bytes")
+    if not os.path.isfile(eval_script) or "--zero_shot" not in open(eval_script).read():
+        print("\n  [ERROR] evaluate_spider.py is missing v2 flags!")
+        print("  The file at", eval_script, "does not contain --zero_shot.")
+        print("  Please re-extract the zip: rm -rf /content/bitnet_v2 && unzip -q conferencepaper.zip -d /content/bitnet_v2")
+        all_ok = False
+        gate(3, False, "stale evaluate_spider.py — re-extract zip")
+    else:
+        rc, _, _ = run(["python", eval_script,
+                        "--checkpoint_dir", f"{WORK}/runs/none", "--model_type", "bitnet",
+                        "--data_dir", f"{WORK}/data",
+                        "--spider_db_dir", f"{args.spider_dir}/database",
+                        "--output_dir", f"{WORK}/results/pilot",
+                        "--split", "val", "--max_examples", "5",
+                        "--zero_shot", "--run_label", "pilot_zero_shot"], timeout=600)
+        s = json.load(open(f"{WORK}/results/pilot/eval_summary_val.json"))
+        g3 = s.get("ex_correct", 0) >= 0 and s.get("total_examples") == 5
+        res = json.load(open(f"{WORK}/results/pilot/eval_results_val.json"))
+        degenerate = all(r.get("pred_sql", "") in ("", "!!!") for r in res)
+        g3 = g3 and not degenerate
+        all_ok &= gate(3, g3, f"EX={s.get('execution_accuracy')}% "
+                              f"degenerate={degenerate}")
 
     # ---------------------------------------------------------------- Gate 4
-    rc, _, _ = run(["python", "src/evaluate_spider.py",
+    rc, _, _ = run(["python", eval_script,
                     "--checkpoint_dir", f"{WORK}/runs/none", "--model_type", "bitnet",
                     "--data_dir", f"{WORK}/data",
                     "--spider_db_dir", f"{args.spider_dir}/database",
