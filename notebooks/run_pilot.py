@@ -118,7 +118,7 @@ def main():
                         "--data_dir", f"{WORK}/data",
                         "--spider_db_dir", f"{args.spider_dir}/database",
                         "--output_dir", f"{WORK}/results/pilot",
-                        "--split", "val", "--max_examples", "5",
+                        "--eval_split", "val", "--max_examples", "5",
                         "--zero_shot", "--run_label", "pilot_zero_shot"], timeout=600)
         s = json.load(open(f"{WORK}/results/pilot/eval_summary_val.json"))
         g3 = s.get("ex_correct", 0) >= 0 and s.get("total_examples") == 5
@@ -134,7 +134,7 @@ def main():
                     "--data_dir", f"{WORK}/data",
                     "--spider_db_dir", f"{args.spider_dir}/database",
                     "--output_dir", f"{WORK}/results/pilot_compile",
-                    "--split", "val", "--max_examples", "5",
+                    "--eval_split", "val", "--max_examples", "5",
                     "--zero_shot", "--engine", "compile",
                     "--run_label", "pilot_compile"], timeout=600)
     s2 = json.load(open(f"{WORK}/results/pilot_compile/eval_summary_val.json"))
