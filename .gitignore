@@ -5,6 +5,14 @@ data/
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Build artifacts (zip snapshots for upload — tracked ones live in archive/zips/)
+/*.zip
 
 # Model artifacts & checkpoints (tracked in Drive, not git)
 runs/
