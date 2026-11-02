@@ -39,12 +39,26 @@ def gate(name, ok, detail=""):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--work", required=True, help="persistent Drive workspace")
-    ap.add_argument("--repo", required=True, help="path to cloned repo")
-    ap.add_argument("--spider_dir", required=True, help="path to Spider data")
+    ap.add_argument("--work", default="/content/drive/MyDrive/bitnet_v2",
+                    help="persistent Drive workspace (default: /content/drive/MyDrive/bitnet_v2)")
+    ap.add_argument("--repo", default="/content/bitnet_v2",
+                    help="path to cloned/extracted repo (default: /content/bitnet_v2)")
+    ap.add_argument("--spider_dir", default=None,
+                    help="path to Spider data (default: {work}/spider)")
     args = ap.parse_args()
+    if args.spider_dir is None:
+        args.spider_dir = f"{args.work}/spider"
 
     WORK, REPO = args.work, args.repo
+    print("=" * 70)
+    print("BitNet v2 - Phase-0 Pilot")
+    print("=" * 70)
+    print(f"  WORK       = {WORK}")
+    print(f"  REPO       = {REPO}")
+    print(f"  SPIDER_DIR = {args.spider_dir}")
+    print("=" * 70)
+    print("Tip: override any of the above with --work / --repo / --spider_dir")
+    print()
     os.makedirs(f"{WORK}/results", exist_ok=True)
     os.chdir(REPO)
     all_ok = True
