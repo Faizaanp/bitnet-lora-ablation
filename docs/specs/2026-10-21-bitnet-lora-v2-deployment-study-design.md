@@ -3,7 +3,7 @@
 **Date:** 2026-10-21
 **Status:** Approved by project owner (brainstorming phase complete)
 **Prior work:** `docs/paper-icincds2026.md` (accepted at ICINCDS 2026; rejected at ISCMI 2026 with review feedback)
-**Hardware budget:** Colab L4 (~1.54 CU/hr, ~200 CU/month ≈ 130 GPU-hrs/month)
+**Hardware budget:** Colab L4 (1× L4, 24 GB VRAM, 53 GB system RAM, ~1.54 CU/hr, **250–300 CU budget ≈ 160–195 GPU-hrs total**)
 
 ---
 
@@ -128,12 +128,12 @@ tracked in git as the permanent recovery source for v1 data.
 
 ### 5.0 Environment
 
-- 1× NVIDIA L4 (Colab). **~22.5 GB usable VRAM** (Colab reserves part of
-  the 24 GB). BF16 native; `torch.compile` enabled by default for
-  eval/benchmark paths (pilot-verified, §12 risks).
-- Current `transformers`, `peft`, `trl`, `bitsandbytes`, `datasets`.
-- All runs resumable; checkpoints + logs synced to Google Drive; CU spend
-  logged per session in `results/cu-log.md`.
+- **Target hardware:** Google Colab Pro/Pro+ — 1× NVIDIA L4 (24 GB VRAM, 53 GB system RAM, Ada Lovelace CC 8.9, BF16 native, `torch.compile` supported).
+- **Budget:** ~250–300 CU total (~1.54 CU/hr → **160–195 GPU-hours**).
+- **Runtime strategy:** All training/eval on Colab L4; checkpoints + logs synced to Google Drive (`/content/drive/MyDrive/bitnet_v2/`); CU spend logged per session in `results/cu-log.md`.
+- **Software:** Current `transformers`, `peft`, `trl`, `bitsandbytes`, `datasets`; Python 3.11+; CUDA 12.x.
+- **Resumability:** Every run saves per-epoch checkpoints + `loss_history.json` + `eval_history.json`; `--resume` flag restores from latest Trainer checkpoint; Drive persistence survives Colab disconnects.
+- **Memory management:** L4 VRAM 24 GB → micro-batch 1 for BitNet BF16, micro-batch 2 for Qwen 4-bit; gradient accumulation to hit effective batch 16; gradient checkpointing enabled; context length 2048 (truncation at 1.3% on train).
 
 ### 5.1 Phase B1 — Selection sweeps (seed 42, single seed)
 
@@ -195,6 +195,19 @@ Metrics per path: decode tok/s, prefill tok/s, TTFT, e2e latency, peak
 VRAM/RAM, model bytes on disk. Qwen path C7 uses the adapter merged into
 BF16 weights, then quantized to Q4_K_M GGUF (the standard production path
 — noted honestly as different deployment semantics from runtime-LoRA).
+
+**Context constraint (measured during Phase 0):** the 2.4B ternary model at
+TQ2_0 plus KV-cache OOMs Colab's 53 GB system RAM at the default 2048
+context with flash-attention disabled (45+ GB observed). CPU ternary paths
+are therefore benchmarked at **1024 tokens with `--flash-attn on`**, which
+(a) fits comfortably in RAM (~5 GB peak) and (b) is *lossless for the eval
+set* — Spider dev P99 prompt length is 890 tokens, so zero dev examples are
+truncated at 1024 and C4/C5 accuracy numbers remain directly comparable to
+the HF 2048-context path. This is reported as a deployment finding:
+structured-generation tasks tolerate context budgets an order of magnitude
+smaller than free-form chat, which is precisely the deployment regime where
+ternary engines are attractive. Train-split prompts (P99 = 2158) exceed
+1024, so the constraint is stated as *dev-eval-lossless*, not *data-lossless*.
 
 ## 7. Contribution E — Energy
 
