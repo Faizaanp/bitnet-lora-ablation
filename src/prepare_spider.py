@@ -372,7 +372,9 @@ def compute_token_stats(examples: list, tokenizer_name: str, max_seq_length: int
     from transformers import AutoTokenizer
 
     print(f"\nComputing token statistics (tokenizer: {tokenizer_name})...")
-    tokenizer = AutoTokenizer.from_pretrained(tokenizer_name, trust_remote_code=True)
+    tokenizer = AutoTokenizer.from_pretrained(
+        tokenizer_name, trust_remote_code=True, fix_mistral_regex=True
+    )
 
     lengths = []
     truncated = 0

@@ -97,7 +97,7 @@ def load_bitnet():
                 "FIX: pip install -U transformers"
             ) from e2
 
-    tokenizer = AutoTokenizer.from_pretrained(local_dir)
+    tokenizer = AutoTokenizer.from_pretrained(local_dir, fix_mistral_regex=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
         model.config.pad_token_id = tokenizer.eos_token_id
