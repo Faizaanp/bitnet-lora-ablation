@@ -79,12 +79,13 @@ from google.colab import drive
 drive.mount('/content/drive')
 os.makedirs(WORK, exist_ok=True)
 
-if not os.path.isdir(REPO):
-    rc, _, _ = sh(f"cd /content && unzip -q {ZIP_SRC} -d {REPO}")
-    if rc != 0:
-        log("[FATAL] unzip failed — did you upload conferencepaper.zip?"); sys.exit(1)
+os.chdir('/content')                # E10 fix: never rmtree the kernel's own cwd
+shutil.rmtree(REPO, ignore_errors=True)   # always clean — stale files freeze fixes
+rc, _, _ = sh(f"cd /content && unzip -q {ZIP_SRC} -d {REPO}")
+if rc != 0:
+    log("[FATAL] unzip failed — did you upload conferencepaper.zip?"); sys.exit(1)
 else:
-    log(f"{REPO} exists — skipping unpack (delete it to force refresh)")
+    log(f"{REPO} extracted fresh")
 
 os.chdir(REPO)
 sh("pip -q install -r requirements.txt")
@@ -139,17 +140,29 @@ step(7, "Build llama.cpp + convert TQ2_0 + CPU smoke")
 # ═══════════════════════════════════════════════════════════════════
 if not os.path.isdir("/content/qvac-fabric-llm.cpp"):
     sh("cd /content && git clone --recursive https://github.com/tetherto/qvac-fabric-llm.cpp")
-sh("cd /content/qvac-fabric-llm.cpp && cmake -B build -S . > /dev/null 2>&1 "
-   "&& cmake --build build --target llama-cli -j 2 > /dev/null 2>&1 && echo BUILD_OK")
+if not os.path.isdir("/content/qvac-fabric-llm.cpp/build/bin"):
+    sh("cd /content/qvac-fabric-llm.cpp && cmake -B build -S . > /dev/null 2>&1 "
+       "&& cmake --build build --target llama-cli -j 2 > /dev/null 2>&1 && echo BUILD_OK")
 
-rc, _, _ = sh("cd /content/qvac-fabric-llm.cpp && python convert_hf_to_gguf.py "
-              "/content/bitnet_bf16 --outtype tq2_0 --outfile /tmp/bitnet.tq2_0.gguf")
+# Persist the GGUF to Drive: downloaded + converted at most ONCE ever
+GGUF_DRIVE = os.path.join(WORK, "models", "bitnet.tq2_0.gguf")
+if os.path.isfile(GGUF_DRIVE):
+    tq_ok = True
+    log(f"[INFO] TQ2_0 GGUF already on Drive: {GGUF_DRIVE}")
+else:
+    os.makedirs(os.path.join(WORK, "models"), exist_ok=True)
+    rc, _, _ = sh("cd /content/qvac-fabric-llm.cpp && python convert_hf_to_gguf.py "
+                  "/content/bitnet_bf16 --outtype tq2_0 --outfile " + GGUF_DRIVE,
+                  timeout=1800)
     tq_ok = (rc == 0)
-    # Skip CPU inference — 1.2 GB model + context OOMs Colab's 53 GB RAM
-    # Conversion is the key deliverable; tok/s can be measured on local machine
-    if tq_ok:
-        log("[INFO] TQ2_0 conversion OK; skipping CPU inference (OOMs Colab 53 GB RAM). "
-            "tok/s to be measured on local machine.")
+    log(f"[INFO] TQ2_0 GGUF persisted to {GGUF_DRIVE}")
+
+# Gate 5b — CPU inference at 1024 ctx (see spec §6 constraint: RAM + dev-lossless)
+if tq_ok:
+    g5b = sh("cd /content/qvac-fabric-llm.cpp && ./build/bin/llama-cli "
+             f"-m {GGUF_DRIVE} -p 'The capital of France is' -n 20 "
+             "-c 1024 --flash-attn on -t 2", timeout=900) == 0
+    log(f"[INFO] Gate 5b inference ({'PASS' if g5b else 'FAIL'}) — see cu-log")
 
 # ═══════════════════════════════════════════════════════════════════
 step(8, "Gate 6: adapter->GGUF feasibility (expected FAIL)")

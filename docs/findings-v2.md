@@ -32,7 +32,7 @@
 | 3 BitNet eager smoke | ✅ PASS | zero-shot EX=20.0% (1/5) on first-5 val examples, non-degenerate |
 | 4 compile eval | ✅ PASS | `torch.compile ENABLED`; 0.8 vs 0.9 min vs eager (marginal at n=5) |
 | 5a bitnet.cpp | ⚠️ FALLBACK | build stalled >15 min on Colab CPU; per spec §12 → **retry on local machine**, no impact on B1 |
-| 5b llama.cpp TQ2_0 | ✅ PARTIAL | conversion **succeeded** (1.20 GB GGUF, `/tmp/bitnet.tq2_0.gguf`); CPU inference deferred (§4 context constraint) |
+| 5b llama.cpp TQ2_0 | ✅ **PASS (2026-11-06)** | conversion **succeeded** (1.20 GB GGUF → persisted at `{WORK}/models/bitnet.tq2_0.gguf`); CPU inference **passed with `-c 1024 --flash-attn on -t 2`** → **prefill 27.4 tok/s, generation 12.4 tok/s** on Colab CPU (~5 GB RAM) |
 | 6 adapter→GGUF | ⛔ EXPECTED FAIL | no trained adapter exists yet; A3 downgraded to **A2+A4** per spec §12 — revisit after B1 produces adapters |
 
 ### Dataset token stats (from prep, BitNet tokenizer)
@@ -80,6 +80,7 @@ dev-eval-lossless, NOT data-lossless.
 | E6 | `convert_lora_to_gguf.py --out` ambiguous option | correct flag is **`--outfile`** (or `--outtype`) | noted for Phase-2 adapter-GGUF work |
 | E7 | env_check "hang" locally (120s timeout) | CPU `torch.compile` first compile is slow (~min) — **not a hang** | completes fine; on Colab Gate 1 it passed in seconds |
 | E8 | TQ conversion path error `models--microsoft--...bf16 is not a directory` | HF cache path empty (never downloaded there) | download explicitly to `/content/bitnet_bf16` via `snapshot_download` first |
+| E10 | `sh: 0: getcwd() failed` after repo re-extract | `shutil.rmtree(REPO)` deleted the kernel's own cwd when a prior cell had `os.chdir(REPO)` | **always `os.chdir('/content')` BEFORE `rmtree`** — fixed in `notebooks/run_all.py` v2 (master cell); otherwise harmless-but-fragile |
 | E9 | v1-era: fp16 collapse (`!!!` output), torch.compile Triton loop, SQLite hangs, `=4.51` pip junk, 0% EX @ctx512 | see `docs/problems.md` (v1) | BF16-only; TORCHDYNAMO handled by L4; 5s SQL timeout; ctx 2048 |
 
 ---
