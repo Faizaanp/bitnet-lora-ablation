@@ -9,16 +9,20 @@ Selection eval = `--use_sample_manifest` (the locked 100-example sample).
 from google.colab import drive
 drive.mount('/content/drive')
 WORK = '/content/drive/MyDrive/bitnet_v2'; REPO = '/content/bitnet_v2'
-%env HF_HOME={WORK}/hf_cache          # 4.5 GB BF16 model: download ONCE, never again
 !test -d {REPO} || (cd /content && unzip -q conferencepaper.zip -d {REPO})
 !cd {REPO} && pip -q install -r requirements.txt
+!pip -q uninstall -y torchao
 !test -f {WORK}/data/spider_train.jsonl && echo DATA_OK || echo RUN_EXTRACT_FIRST
 ```
 `DATA_OK` → proceed. Otherwise run `run_all.py` steps 2–3 first.
 
-All commands below assume this preflight has run. If a session dies mid-run, re-run
-only the interrupted command — Drive has the partial checkpoint; add `--resume` to
-continue from the last epoch checkpoint.
+**No HF_HOME on Drive** (findings-v2 E14: Google Drive corrupts the multi-GB
+safetensors via FUSE; the default `/root/.cache` re-downloads per session in
+~20 s). Model cache is ephemeral-by-design; everything that matters
+(data, GGUF, runs/) is on Drive.
+
+If a session dies mid-run, re-run only the interrupted command — Drive has the
+partial checkpoint; add `--resume` to continue from the last epoch checkpoint.
 
 All commands assume: `os.chdir(REPO)`, Drive mounted, `{WORK}/data` prepared.
 
