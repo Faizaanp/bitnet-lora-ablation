@@ -1,0 +1,120 @@
+# Findings Log — BitNet v2 (running log)
+
+> **Purpose:** single source of truth for decisions, results, and engineering
+> issues so nothing has to be re-derived later. Append-only style — newest
+> at the bottom of each section. Started: 2026-11-06.
+> **Design spec:** `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`
+> **Plan:** `docs/plans/2026-10-21-bitnet-v2-phase0-1-backbone.md`
+
+---
+
+## 1. Environment (settled)
+
+| Item | Value | Notes |
+|---|---|---|
+| Training hardware | **Colab L4** (1× GPU, 24 GB VRAM, CC 8.9, BF16 native) | `torch.compile` works — v1's T4 blocker gone |
+| System RAM | 53 GB | constrains CPU ternary engines (§4) |
+| CU budget | 250–300 CU ≈ **160–195 GPU-hours** @1.54 CU/hr | per Colab session on Pro/Pro+ |
+| Workspace | `/content/drive/MyDrive/bitnet_v2` (persistent) | repo extracted to `/content/bitnet_v2` (ephemeral) |
+| Upload flow | **zip upload** (`conferencepaper.zip`), not git clone | always `rm -rf /content/bitnet_v2` before unzip — stale files otherwise |
+| Software | torch 2.11.0+cu130, transformers 5.21.0, peft 0.21.2, trl 1.17.1, bitsandbytes 0.50.2 | Python 3.13 |
+| Session safety | `--resume` flag on both trainers; Drive checkpointing | Colab disconnects are survivable |
+
+---
+
+## 2. Phase-0 Pilot Results (2026-11-06, Colab L4)
+
+| Gate | Status | Evidence |
+|---|---|---|
+| 1 env audit | ✅ PASS | L4 CC8.9, BF16 ✓, compile_ok ✓, NVML power query ✓ (22 W idle), VRAM 23.66 GB |
+| 2 Spider prep | ✅ PASS | train 7000 → **5600 train / 1400 val** (seed 42); **dev 1034**; sample 100; `dev_size_matches_constant: true` |
+| 2b manifest determinism | ✅ PASS | hash `c5ff1fb3801e74573a457d2d0169656f` identical across two prep runs |
+| 3 BitNet eager smoke | ✅ PASS | zero-shot EX=20.0% (1/5) on first-5 val examples, non-degenerate |
+| 4 compile eval | ✅ PASS | `torch.compile ENABLED`; 0.8 vs 0.9 min vs eager (marginal at n=5) |
+| 5a bitnet.cpp | ⚠️ FALLBACK | build stalled >15 min on Colab CPU; per spec §12 → **retry on local machine**, no impact on B1 |
+| 5b llama.cpp TQ2_0 | ✅ PARTIAL | conversion **succeeded** (1.20 GB GGUF, `/tmp/bitnet.tq2_0.gguf`); CPU inference deferred (§4 context constraint) |
+| 6 adapter→GGUF | ⛔ EXPECTED FAIL | no trained adapter exists yet; A3 downgraded to **A2+A4** per spec §12 — revisit after B1 produces adapters |
+
+### Dataset token stats (from prep, BitNet tokenizer)
+
+| Split | mean | P90 | P95 | **P99** | max | >2048 |
+|---|---|---|---|---|---|---|
+| train | 482.8 | 1054 | 1292 | **2158** | 2281 | 71 (1.27%) |
+| val | 480.4 | 1018 | 1257 | 1502 | 2285 | 11 (0.79%) |
+| dev | 373.4 | 697 | 829 | **890** | 918 | 0 |
+
+**Key implication:** 1024 context is *dev-eval-lossless* (P99 dev = 890) → used as
+the CPU-engine benchmark context (§4). Train P99 = 2158 → constraint is
+dev-eval-lossless, NOT data-lossless.
+
+---
+
+## 3. Key Decisions (with rationale)
+
+1. **Full retraining on L4** (not reusing T4-era checkpoints) — consistent
+   hardware, unified logging (per-epoch EX curves, adapter checkpoints),
+   no mixing of eras. Approved by project owner.
+2. **Journal-grade rigor, venue deferred** — one backbone serving both journal
+   extension (§14 spec) and possible workshop distillation; venue chosen after
+   Phase-2 data lands.
+3. **New-paper justification** = A (adapter-kernel gap, headline) + B
+   (multi-task transfer) + C (engine matrix) + E (energy), plus all 5 ISCMI
+   fixes. D (Falcon-E) and F (BIRD) are month-2 stretch goals.
+4. **1024-token context for CPU ternary engines** (see §4) — measured
+   constraint, not an aesthetic choice.
+5. **Packaged delivery via zip upload** — Colab workflow uses
+   `notebooks/run_all.py` (one-cell pipeline) + `extract_spider.py`;
+   HF downloads via `snapshot_download` (CLI token flag was broken).
+
+---
+
+## 4. Engineering Issues → Fixes (do not re-debug these)
+
+| # | Symptom | Root cause | Fix / workaround |
+|---|---|---|---|
+| E1 | `unrecognized arguments: --split val` | pilot passed `--split`, argparse wants **`--eval_split`** | fixed in `run_pilot.py` |
+| E2 | `--zero_shot` unrecognized (twice) | Colab kept a **stale repo extraction**; `unzip -q` does not overwrite | `rm -rf /content/bitnet_v2` before every unzip |
+| E3 | `huggingface-cli download` rc=1 with token | CLI token-flag incompatibility | use `snapshot_download(..., token=...)` Python API |
+| E4 | llama-cli OOM at 53 GB RAM | default 2048 ctx + flash-attn **off** → 45+ GB | **`-c 1024 --flash-attn on -t 2`** → ~4–5 GB; now spec'd for Phase-2 benchmarks |
+| E5 | bitnet.cpp `setup_env.py` "Compiling..." hang | full llama.cpp submodule compile on Colab CPU stalls (memory pressure) | spec §12 fallback: run locally on Windows; non-blocking |
+| E6 | `convert_lora_to_gguf.py --out` ambiguous option | correct flag is **`--outfile`** (or `--outtype`) | noted for Phase-2 adapter-GGUF work |
+| E7 | env_check "hang" locally (120s timeout) | CPU `torch.compile` first compile is slow (~min) — **not a hang** | completes fine; on Colab Gate 1 it passed in seconds |
+| E8 | TQ conversion path error `models--microsoft--...bf16 is not a directory` | HF cache path empty (never downloaded there) | download explicitly to `/content/bitnet_bf16` via `snapshot_download` first |
+| E9 | v1-era: fp16 collapse (`!!!` output), torch.compile Triton loop, SQLite hangs, `=4.51` pip junk, 0% EX @ctx512 | see `docs/problems.md` (v1) | BF16-only; TORCHDYNAMO handled by L4; 5s SQL timeout; ctx 2048 |
+
+---
+
+## 5. Results So Far (append as they land)
+
+- **Base BitNet b1.58 zero-shot** (first-5 val smoke): EX 20%, EM 0% — smoke
+  only, not a paper number.
+- **All other numbers pending:** B1 sweep (9 configs) → selection → B2
+  (3 seeds + Qwen + full-dev 1034) → stats.
+
+---
+
+## 6. Next Steps / Open Items
+
+- [ ] Record Gate 5b tok/s (if measured with `-c 1024 --flash-attn on -t 2`)
+- [ ] **B1 sweep — 9 runs** (~25–35 GPU-h): `notebooks/runbooks/b1_sweep.md`
+  - r∈{4,8,16,32} @ all-modules, lr 1e-4
+  - r4 @ attn-only; r4 @ mlp-only
+  - r4-attn @ lr {5e-5, 2e-4, 5e-4}
+  - artifact per run: `loss_history.json`, `eval_history.json` (val-EX per
+    epoch), `checkpoint_epoch{N}/`, `metrics.json` (with `val_ex_history`)
+- [ ] B1 selection evals on locked 100-sample (manifest) → `results/v2/b1/selection.md`
+- [ ] B2: best config × seeds {123,456} + Qwen × 3 seeds + full-dev evals + zero-shot baselines
+- [ ] B3: paired bootstrap + approx randomization → `stats_pair_best_qwen.json`
+- [ ] Phase-2 plan (engine matrix C, adapter-gap A, energy E) at checkpoint
+- [ ] Phase-3: multi-task B (CoNLL03-as-JSON + Banking77)
+- [ ] Stretch: D Falcon-E, F BIRD (month-2 CU)
+- [ ] Verify Gate 6 (adapter→GGUF with `--outfile`) once a real adapter exists
+
+---
+
+## 7. CU Spend Tracker (update per session)
+
+| Date | Session | Runs | Est. CU |
+|---|---|---|---|
+| 2026-11-06 | Phase-0 pilot (prep + smokes + TQ convert + model download) | — | ~15–20 |
+| | | **total** | |
