@@ -3,10 +3,11 @@ torch>=2.4
 transformers>=4.51
 peft>=0.13
 datasets>=2.20
-trl>=0.11
 accelerate>=0.34
 bitsandbytes>=0.44; platform_system != "Windows" or python_version >= "3.9"
 pytest>=8.0
-# NOT torchao: Colab's preinstalled torchao 0.10 crashes peft 0.21's LoRA
-# dispatcher (needs >0.16). The Colab preflight uninstalls it instead —
-# we never use torchao. (findings-v2 E11)
+# NOT trl: its collator class moved in 1.17 (E12) and its token-subsequence
+# matching breaks under fix_mistral_regex (E15). src/completion_collator.py
+# replaces it with offset-mapping-based completion masking.
+# NOT torchao: Colab preinstalls 0.10 which crashes peft 0.21's LoRA
+# dispatcher (E11); we never use it. src/peft_torchao_guard.py guards anyway.

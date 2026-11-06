@@ -53,17 +53,9 @@ from peft_torchao_guard import apply_guard as _apply_peft_torchao_guard
 
 _apply_peft_torchao_guard()   # findings-v2 E11: peft 0.21 hard-raises on Colab's torchao 0.10
 
-try:
-    from trl import DataCollatorForCompletionOnlyLM
-except ImportError:
-    try:
-        from trl.trainer.utils import DataCollatorForCompletionOnlyLM
-    except ImportError:
-        DataCollatorForCompletionOnlyLM = None
-
 import config as cfg
 
-from completion_collator import CompletionOnlyCollator, verify_template_matches
+from completion_collator import CompletionOnlyCollator, verify_template_matches, completion_start_indices
 from train_callbacks import EpochEXCallback, build_sample
 
 
@@ -259,25 +251,11 @@ def train(args):
         target_modules=args.target_modules,
     )
 
-    # Data collator — trl-independent CompletionOnlyCollator (trl 1.17.1
-    # moved/renamed DataCollatorForCompletionOnlyLM and the import failed on
-    # Colab, silently degrading to full-sequence loss — findings-v2 E11).
-    # NEVER silently fall back to full-sequence: mask must be SQL-tokens-only.
-    response_template_ids = tokenizer.encode(
-        cfg.RESPONSE_TEMPLATE, add_special_tokens=False
-    )
-    if DataCollatorForCompletionOnlyLM is not None:
-        data_collator = DataCollatorForCompletionOnlyLM(
-            response_template=response_template_ids,
-            tokenizer=tokenizer,
-        )
-        print("  Using trl completion-only loss")
-    else:
-        data_collator = CompletionOnlyCollator(
-            tokenizer=tokenizer,
-            response_template=cfg.RESPONSE_TEMPLATE,
-        )
-        print("  Using local CompletionOnlyCollator (completion-only loss)")
+    # Data collator — local, offset-mapping based (fusion-immune; E12/E15).
+    # Not trl's: its token-subsequence matching silently breaks under the
+    # mistral-regex fix, and its import fails on current environments anyway.
+    data_collator = CompletionOnlyCollator(tokenizer=tokenizer)
+    print("  Using local CompletionOnlyCollator (offset-mapping completion-only loss)")
 
     # Pre-training fast-fail (findings-v2 E15): the regex fix can fuse tokens
     # so the standalone template no longer matches -> every row fully masked
@@ -287,15 +265,17 @@ def train(args):
     )
     print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
-    # Tokenize
+    # Tokenize — completion boundary computed from OFFSET MAPPING in the same
+    # call (immune to token-boundary fusion; findings-v2 E15).
     print("  Tokenizing datasets...")
     def tokenize_fn(examples):
-        return tokenizer(
-            examples["text"],
-            truncation=True,
-            max_length=args.max_seq_length,
-            padding=False,
+        enc = tokenizer(examples["text"], truncation=True,
+                        max_length=args.max_seq_length, padding=False,
+                        return_offsets_mapping=True)
+        enc["completion_start"] = completion_start_indices(
+            enc.pop("offset_mapping"), examples["text"], cfg.RESPONSE_TEMPLATE
         )
+        return enc
 
     train_dataset = train_dataset.map(tokenize_fn, batched=True,
                                        remove_columns=train_dataset.column_names)
