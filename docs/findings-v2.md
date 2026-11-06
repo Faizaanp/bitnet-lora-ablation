@@ -96,8 +96,9 @@ dev-eval-lossless, NOT data-lossless.
 
 ## 6. Next Steps / Open Items
 
-- [ ] Record Gate 5b tok/s (if measured with `-c 1024 --flash-attn on -t 2`)
-- [ ] **B1 sweep — 9 runs** (~25–35 GPU-h): `notebooks/runbooks/b1_sweep.md`
+- [ ] Record Gate 5b tok/s: **done — 27.4 prefill / 12.4 generation tok/s** @1024 ctx
+- [ ] **B1 sweep — 9 runs** (~25–35 GPU-h): `notebooks/runbooks/b1_sweep.md` (3 groups: rank / modules / LR)
+  - **Per-session preflight (every new Colab session):** mount Drive → unzip repo → pip install → `%env HF_HOME={WORK}/hf_cache` (4.5 GB model downloads once, then persists on Drive) → verify `DATA_OK`
   - r∈{4,8,16,32} @ all-modules, lr 1e-4
   - r4 @ attn-only; r4 @ mlp-only
   - r4-attn @ lr {5e-5, 2e-4, 5e-4}
