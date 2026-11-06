@@ -136,13 +136,15 @@ class CompletionOnlyCollator:
         self.warn_miss_rate = warn_miss_rate
         self.seen = 0
         self.misses = 0
+        self.truncated_completions = 0
         self._warned = False
+        self._first_batch_checked = False
+        self._trunc_reported = False
 
     def __call__(self, features):
-        # Guard: if the ENTIRE training pipeline dropped the boundary column
-        # (findings-v2 E16: HF Trainer's remove_unused_columns=True deletes it
-        # because it is not a model.forward argument), fail on batch 1 instead
-        # of silently training on nothing.
+        # Guard 1 (E16): if the dataset pipeline dropped the boundary column
+        # (Trainer's remove_unused_columns=True deletes it — not a
+        # model.forward arg), fail on batch 1 rather than train on nothing.
         if features and "completion_start" not in features[0]:
             raise RuntimeError(
                 "CompletionOnlyCollator: features lack 'completion_start' — "
@@ -155,14 +157,48 @@ class CompletionOnlyCollator:
         self.seen += labels.shape[0]
         for i, feature in enumerate(features):
             start = feature.get("completion_start", -1)
-            if start is not None and start >= 0:
+            n_tokens = int((batch["attention_mask"][i] > 0).sum())
+            if start == n_tokens:
+                # prompt+template consumed the whole (truncated) sequence:
+                # the completion was cut by max_length — no loss for this row.
+                # Expected (~1.27% on Spider train) — NOT a mask failure.
+                self.truncated_completions += 1
+                labels[i, :] = -100
+                continue
+            if start is not None and 0 < start < n_tokens:
                 labels[i, :start] = -100
             else:
+                # template not found anywhere, or boundary inside padding
                 labels[i, :] = -100
                 self.misses += 1
         if "attention_mask" in batch:
             labels = labels.masked_fill(batch["attention_mask"] == 0, -100)
         batch["labels"] = labels
+
+        # One-time informational print on the first real batch.
+        if not self._first_batch_checked:
+            self._first_batch_checked = True
+            live = int((labels != -100).any(dim=1).sum())
+            per_row = int((labels != -100).sum().item() / max(1, live))
+            print(
+                f"  [collator] first batch: {live}/{labels.shape[0]} rows "
+                f"carry completion labels (~{per_row} tokens/row)"
+            )
+
+        # Guard 2 (direct, cumulative): once enough rows have cycled through,
+        # a >50% no-completion-boundary rate means the pipeline is broken
+        # (E16 column drop = 100%). Tolerates sporadic truncated rows
+        # (~1.27% on Spider) that make a single-row micro-batch loss-free.
+        if not self._warned and self.seen >= 50:
+            rate = (self.misses + self.truncated_completions) / self.seen
+            if rate > 0.5:
+                raise RuntimeError(
+                    f"CompletionOnlyCollator: {100 * rate:.0f}% of the first "
+                    f"{self.seen} rows carry no completion boundary — training "
+                    f"would not learn (loss 0 / grad_norm 0). Check "
+                    f"completion_start / remove_unused_columns "
+                    f"(findings-v2 E15/E16)."
+                )
         if (not self._warned and self.seen >= 100
                 and self.misses / self.seen > self.warn_miss_rate):
             self._warned = True
@@ -170,7 +206,20 @@ class CompletionOnlyCollator:
                 f"[FATAL-WARN] CompletionOnlyCollator: only "
                 f"{100 * (1 - self.misses / self.seen):.1f}% of rows have a "
                 f"completion boundary — training is learning almost nothing "
-                f"(findings-v2 E15)."
+                f"(findings-v2 E15/E16)."
+            )
+        # One-shot end-of-data report of max_length-truncated completions
+        # (Spider: ~1.27% of train rows exceed 2048 tokens; the SQL tail is
+        # cut, so those rows contribute no loss — expected, must be visible,
+        # and identical across all sweep runs).
+        if (not self._trunc_reported and self.seen >= 1000
+                and self.truncated_completions > 0):
+            self._trunc_reported = True
+            print(
+                f"  [collator] truncation report: {self.truncated_completions}"
+                f"/{self.seen} rows ({100 * self.truncated_completions / self.seen:.2f}%) "
+                f"exceed max_length — completions cut, no loss for those rows "
+                f"(expected ~1.27% on Spider train, same for all v2 runs)"
             )
         return batch
 

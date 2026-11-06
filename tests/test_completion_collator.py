@@ -149,10 +149,11 @@ class TestCompletionOnlyCollator:
     def test_missing_boundary_fully_masked_and_counted(self):
         tok = FakeTokenizer()
         collator = CompletionOnlyCollator(tok)
-        batch = collator(self._features([([1, 2, 3], -1)] * 120))
+        # 40 rows (< 50 guard threshold): counters work, no raise
+        batch = collator(self._features([([1, 2, 3], -1)] * 40))
         assert (batch["labels"] == -100).all()
-        assert collator.seen == 120
-        assert collator.misses == 120
+        assert collator.seen == 40
+        assert collator.misses == 40
         assert collator.match_rate() == 0.0
 
     def test_E16_missing_column_raises_immediately(self):
@@ -163,6 +164,53 @@ class TestCompletionOnlyCollator:
         collator = CompletionOnlyCollator(tok)
         with pytest.raises(RuntimeError, match="completion_start"):
             collator([{"input_ids": [1, 2, 3]}, {"input_ids": [4, 5, 6]}])
+
+    def test_no_boundary_raises_at_scale(self):
+        """Cumulative guard: >50% of the first 50 rows without a boundary is a
+        stop-everything error (the E16 column-drop signature)."""
+        tok = FakeTokenizer()
+        collator = CompletionOnlyCollator(tok)
+        with pytest.raises(RuntimeError, match="no completion boundary"):
+            collator([{"input_ids": [1, 2, 3], "completion_start": -1}] * 60)
+
+    def test_first_batch_with_labels_prints_summary(self):
+        tok = FakeTokenizer()
+        collator = CompletionOnlyCollator(tok)
+        batch = collator([{"input_ids": [1, 2, 3, 4, 5], "completion_start": 3}])
+        assert batch["labels"].tolist() == [[-100, -100, -100, 4, 5]]
+
+    def test_truncated_completion_counted_separately_from_misses(self):
+        """Spider rows exceeding max_length lose their completion (start ==
+        n_tokens): expected (~1.27%), must NOT count as boundary misses."""
+        tok = FakeTokenizer()
+        collator = CompletionOnlyCollator(tok)
+        # row of 3 tokens, boundary at 3 == n_tokens (prompt ate everything)
+        batch = collator([
+            {"input_ids": [1, 2, 3], "completion_start": 3},
+            {"input_ids": [1, 2, 3], "completion_start": 3},
+            {"input_ids": [1, 2, 3], "completion_start": -1},
+        ])
+        assert (batch["labels"] == -100).all()
+        assert collator.truncated_completions == 2
+        assert collator.misses == 1        # only the true no-boundary row
+        assert collator.seen == 3
+
+    def test_truncation_report_prints_at_scale(self, capsys):
+        tok = FakeTokenizer()
+        collator = CompletionOnlyCollator(tok)
+        # 1 warm live row, then 11 batches of (99 live + 1 truncated):
+        # rate ~1% (below the 50% guard), seen 1091 (>= 1000) -> report once
+        collator([{"input_ids": [1, 2, 3, 4], "completion_start": 2}])
+        for _ in range(11):
+            feats = [{"input_ids": [1, 2, 3, 4], "completion_start": 2}] * 99
+            feats.append({"input_ids": [1, 2, 3], "completion_start": 3})
+            collator(feats)
+        out = capsys.readouterr().out
+        assert "truncation report" in out
+        assert out.count("truncation report") == 1   # fires exactly once
+        assert collator.truncated_completions == 11
+        assert collator.misses == 0                   # truncation != miss
+        assert collator.seen == 1 + 11 * 100
 
 
 class TestVerifyTemplateMatches:

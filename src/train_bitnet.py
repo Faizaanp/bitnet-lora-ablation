@@ -25,10 +25,10 @@ Usage:
 
 Outputs:
     {output_dir}/
-    ├── final/              — LoRA adapter + tokenizer
-    ├── metrics.json        — standardized experiment record
-    ├── loss_history.json   — per-step loss curve
-    └── run_config.json     — full CLI config for reproducibility
+    â”œâ”€â”€ final/              â€” LoRA adapter + tokenizer
+    â”œâ”€â”€ metrics.json        â€” standardized experiment record
+    â”œâ”€â”€ loss_history.json   â€” per-step loss curve
+    â””â”€â”€ run_config.json     â€” full CLI config for reproducibility
 """
 
 import argparse
@@ -109,12 +109,12 @@ def load_model_and_tokenizer():
     local_dir = snapshot_download(cfg.BITNET_MODEL_ID)
     print(f"  Snapshot at: {local_dir}")
 
-    load_kwargs = dict(torch_dtype=torch.bfloat16, device_map="auto")
+    load_kwargs = dict(dtype=torch.bfloat16, device_map="auto")
 
     try:
         print("  Trying native load (transformers >= 4.51)...")
         model = AutoModelForCausalLM.from_pretrained(local_dir, **load_kwargs)
-        print("  ✅ Native load succeeded")
+        print("  âœ… Native load succeeded")
     except (OSError, EnvironmentError, ValueError, ImportError) as e1:
         print(f"  Native load failed: {e1}")
         try:
@@ -122,7 +122,7 @@ def load_model_and_tokenizer():
             model = AutoModelForCausalLM.from_pretrained(
                 local_dir, trust_remote_code=True, **load_kwargs
             )
-            print("  ✅ trust_remote_code load succeeded")
+            print("  âœ… trust_remote_code load succeeded")
         except Exception as e2:
             raise RuntimeError(
                 f"Could not load BitNet.\n"
@@ -214,7 +214,7 @@ def train(args):
 
     run_id = generate_run_id(args)
     print(f"\n{'='*60}")
-    print(f"BitNet LoRA Training — Run: {run_id}")
+    print(f"BitNet LoRA Training â€” Run: {run_id}")
     print(f"{'='*60}")
 
     # Save run config immediately
@@ -251,7 +251,7 @@ def train(args):
         target_modules=args.target_modules,
     )
 
-    # Data collator — local, offset-mapping based (fusion-immune; E12/E15).
+    # Data collator â€” local, offset-mapping based (fusion-immune; E12/E15).
     # Not trl's: its token-subsequence matching silently breaks under the
     # mistral-regex fix, and its import fails on current environments anyway.
     data_collator = CompletionOnlyCollator(tokenizer=tokenizer)
@@ -265,7 +265,7 @@ def train(args):
     )
     print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
-    # Tokenize — completion boundary computed from OFFSET MAPPING in the same
+    # Tokenize â€” completion boundary computed from OFFSET MAPPING in the same
     # call (immune to token-boundary fusion; findings-v2 E15).
     print("  Tokenizing datasets...")
     def tokenize_fn(examples):
@@ -353,7 +353,7 @@ def train(args):
 
     # Train
     effective_batch = args.batch_size * args.gradient_accumulation * torch.cuda.device_count()
-    print(f"\n  Effective batch size: {args.batch_size} × {args.gradient_accumulation} × "
+    print(f"\n  Effective batch size: {args.batch_size} Ã— {args.gradient_accumulation} Ã— "
           f"{torch.cuda.device_count()} = {effective_batch}")
     print(f"  Epochs: {args.num_epochs}")
     print(f"  Seed: {args.seed}")
@@ -395,7 +395,7 @@ def train(args):
     with open(loss_path, "w") as f:
         json.dump(loss_callback.losses, f, indent=2)
 
-    # Build comprehensive metrics record (§17 of the plan)
+    # Build comprehensive metrics record (Â§17 of the plan)
     run_time = time.time() - run_start
     metrics = {
         "run_id": run_id,

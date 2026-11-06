@@ -96,7 +96,7 @@ def load_model_and_tokenizer():
     model = AutoModelForCausalLM.from_pretrained(
         cfg.QWEN_MODEL_ID,
         quantization_config=bnb_config,
-        torch_dtype=torch.bfloat16,
+        dtype=torch.bfloat16,
         device_map="auto",
         attn_implementation="eager",
         trust_remote_code=True,
@@ -146,7 +146,7 @@ def train(args):
 
     run_id = generate_run_id(args)
     print(f"\n{'='*60}")
-    print(f"Qwen 4-bit LoRA Training — Run: {run_id}")
+    print(f"Qwen 4-bit LoRA Training â€” Run: {run_id}")
     print(f"{'='*60}")
 
     # Save run config
@@ -174,7 +174,7 @@ def train(args):
         target_modules=args.target_modules,
     )
 
-    # Data collator — local, offset-mapping based (fusion-immune; E12/E15).
+    # Data collator â€” local, offset-mapping based (fusion-immune; E12/E15).
     # Not trl's: its token-subsequence matching silently breaks under the
     # mistral-regex fix, and its import fails on current environments anyway.
     data_collator = CompletionOnlyCollator(tokenizer=tokenizer)
@@ -186,7 +186,7 @@ def train(args):
     )
     print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
-    # Tokenize — completion boundary computed from OFFSET MAPPING in the same
+    # Tokenize â€” completion boundary computed from OFFSET MAPPING in the same
     # call (immune to token-boundary fusion; findings-v2 E15).
     def tokenize_fn(examples):
         enc = tokenizer(examples["text"], truncation=True,
