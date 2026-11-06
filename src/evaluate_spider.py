@@ -180,7 +180,7 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
         model = AutoModelForCausalLM.from_pretrained(
             cfg.BITNET_MODEL_ID, torch_dtype=torch.bfloat16, device_map="auto",
         )
-        tokenizer = AutoTokenizer.from_pretrained(cfg.BITNET_MODEL_ID)
+        tokenizer = AutoTokenizer.from_pretrained(cfg.BITNET_MODEL_ID, fix_mistral_regex=True)
     elif model_type == "qwen_4bit":
         bnb_config = BitsAndBytesConfig(
             load_in_4bit=True, bnb_4bit_quant_type="nf4",

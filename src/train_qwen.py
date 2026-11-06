@@ -42,6 +42,8 @@ except ImportError:
 
 import config as cfg
 
+from completion_collator import CompletionOnlyCollator
+
 from train_callbacks import EpochEXCallback, build_sample
 
 
@@ -177,17 +179,22 @@ def train(args):
         target_modules=args.target_modules,
     )
 
-    # Data collator
+    # Data collator — trl-independent CompletionOnlyCollator (findings-v2 E11):
+    # trl 1.17.1 renamed the collator class; never fall back to full-sequence.
+    response_template_ids = tokenizer.encode(
+        cfg.RESPONSE_TEMPLATE, add_special_tokens=False
+    )
     if DataCollatorForCompletionOnlyLM is not None:
-        response_template_ids = tokenizer.encode(
-            cfg.RESPONSE_TEMPLATE, add_special_tokens=False
-        )
         data_collator = DataCollatorForCompletionOnlyLM(
             response_template=response_template_ids, tokenizer=tokenizer,
         )
+        print("  Using trl completion-only loss")
     else:
-        from transformers import DataCollatorForLanguageModeling
-        data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
+        data_collator = CompletionOnlyCollator(
+            tokenizer=tokenizer,
+            response_template=cfg.RESPONSE_TEMPLATE,
+        )
+        print("  Using local CompletionOnlyCollator (completion-only loss)")
 
     # Tokenize
     def tokenize_fn(examples):

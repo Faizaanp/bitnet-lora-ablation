@@ -7,3 +7,6 @@ trl>=0.11
 accelerate>=0.34
 bitsandbytes>=0.44; platform_system != "Windows" or python_version >= "3.9"
 pytest>=8.0
+# NOT torchao: Colab's preinstalled torchao 0.10 crashes peft 0.21's LoRA
+# dispatcher (needs >0.16). The Colab preflight uninstalls it instead —
+# we never use torchao. (findings-v2 E11)

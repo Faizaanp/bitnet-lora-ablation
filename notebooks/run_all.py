@@ -89,6 +89,10 @@ else:
 
 os.chdir(REPO)
 sh("pip -q install -r requirements.txt")
+# findings-v2 E11/E12: Colab ships torchao 0.10.0 preinstalled; peft 0.21.2's
+# LoRA dispatcher probes torchao and hard-fails on <0.16 (ImportError).
+# We never use torchao -> uninstall it (absent = graceful fallback path).
+sh("pip -q uninstall -y torchao 2>/dev/null || true")
 
 # ═══════════════════════════════════════════════════════════════════
 step(2, "Extract Spider from Drive archive")

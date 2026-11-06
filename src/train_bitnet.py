@@ -60,6 +60,7 @@ except ImportError:
 
 import config as cfg
 
+from completion_collator import CompletionOnlyCollator
 from train_callbacks import EpochEXCallback, build_sample
 
 
@@ -134,7 +135,7 @@ def load_model_and_tokenizer():
                 "FIX: pip install -U transformers"
             ) from e2
 
-    tokenizer = AutoTokenizer.from_pretrained(local_dir)
+    tokenizer = AutoTokenizer.from_pretrained(local_dir, fix_mistral_regex=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
         model.config.pad_token_id = tokenizer.eos_token_id
@@ -255,20 +256,25 @@ def train(args):
         target_modules=args.target_modules,
     )
 
-    # Data collator
+    # Data collator — trl-independent CompletionOnlyCollator (trl 1.17.1
+    # moved/renamed DataCollatorForCompletionOnlyLM and the import failed on
+    # Colab, silently degrading to full-sequence loss — findings-v2 E11).
+    # NEVER silently fall back to full-sequence: mask must be SQL-tokens-only.
+    response_template_ids = tokenizer.encode(
+        cfg.RESPONSE_TEMPLATE, add_special_tokens=False
+    )
     if DataCollatorForCompletionOnlyLM is not None:
-        response_template_ids = tokenizer.encode(
-            cfg.RESPONSE_TEMPLATE, add_special_tokens=False
-        )
         data_collator = DataCollatorForCompletionOnlyLM(
             response_template=response_template_ids,
             tokenizer=tokenizer,
         )
-        print("  Using completion-only loss")
+        print("  Using trl completion-only loss")
     else:
-        from transformers import DataCollatorForLanguageModeling
-        data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
-        print("  [WARN] Completion-only loss unavailable — training on full sequence")
+        data_collator = CompletionOnlyCollator(
+            tokenizer=tokenizer,
+            response_template=cfg.RESPONSE_TEMPLATE,
+        )
+        print("  Using local CompletionOnlyCollator (completion-only loss)")
 
     # Tokenize
     print("  Tokenizing datasets...")
