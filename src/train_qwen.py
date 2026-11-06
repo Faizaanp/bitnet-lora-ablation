@@ -45,7 +45,7 @@ except ImportError:
 
 import config as cfg
 
-from completion_collator import CompletionOnlyCollator
+from completion_collator import CompletionOnlyCollator, verify_template_matches
 
 from train_callbacks import EpochEXCallback, build_sample
 
@@ -198,6 +198,12 @@ def train(args):
             response_template=cfg.RESPONSE_TEMPLATE,
         )
         print("  Using local CompletionOnlyCollator (completion-only loss)")
+
+    # Pre-training fast-fail (findings-v2 E15): see train_bitnet.py for rationale.
+    match_rate = verify_template_matches(
+        tokenizer, cfg.RESPONSE_TEMPLATE, train_dataset["text"][:50]
+    )
+    print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
     # Tokenize
     def tokenize_fn(examples):
