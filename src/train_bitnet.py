@@ -49,6 +49,9 @@ from transformers import (
     Trainer,
 )
 from peft import LoraConfig, get_peft_model, TaskType, prepare_model_for_kbit_training
+from peft_torchao_guard import apply_guard as _apply_peft_torchao_guard
+
+_apply_peft_torchao_guard()   # findings-v2 E11: peft 0.21 hard-raises on Colab's torchao 0.10
 
 try:
     from trl import DataCollatorForCompletionOnlyLM

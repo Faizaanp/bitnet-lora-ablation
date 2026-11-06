@@ -29,6 +29,9 @@ from sql_logic import normalize_sql, extract_sql, classify_difficulty  # noqa: F
 
 import torch
 from peft import PeftModel
+from peft_torchao_guard import apply_guard as _apply_peft_torchao_guard
+
+_apply_peft_torchao_guard()   # findings-v2 E11: peft 0.21 hard-raises on Colab's torchao 0.10
 from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
