@@ -139,6 +139,17 @@ class CompletionOnlyCollator:
         self._warned = False
 
     def __call__(self, features):
+        # Guard: if the ENTIRE training pipeline dropped the boundary column
+        # (findings-v2 E16: HF Trainer's remove_unused_columns=True deletes it
+        # because it is not a model.forward argument), fail on batch 1 instead
+        # of silently training on nothing.
+        if features and "completion_start" not in features[0]:
+            raise RuntimeError(
+                "CompletionOnlyCollator: features lack 'completion_start' — "
+                "HF Trainer removed it (remove_unused_columns must be False "
+                "in TrainingArguments, findings-v2 E16). Every row would be "
+                "fully masked -> loss 0 / grad_norm 0."
+            )
         batch = self.tokenizer.pad(features, padding=True, return_tensors="pt")
         labels = batch["input_ids"].clone()
         self.seen += labels.shape[0]

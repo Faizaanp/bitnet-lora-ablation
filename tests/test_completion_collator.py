@@ -155,6 +155,15 @@ class TestCompletionOnlyCollator:
         assert collator.misses == 120
         assert collator.match_rate() == 0.0
 
+    def test_E16_missing_column_raises_immediately(self):
+        """REGRESSION (E16): HF Trainer's remove_unused_columns=True drops the
+        completion_start column (not a model.forward arg) -> collator sees no
+        boundary at all. Must fail on batch 1, not mask everything silently."""
+        tok = FakeTokenizer()
+        collator = CompletionOnlyCollator(tok)
+        with pytest.raises(RuntimeError, match="completion_start"):
+            collator([{"input_ids": [1, 2, 3]}, {"input_ids": [4, 5, 6]}])
+
 
 class TestVerifyTemplateMatches:
     def test_passes_on_normal_texts(self):

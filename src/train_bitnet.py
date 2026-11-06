@@ -325,7 +325,7 @@ def train(args):
         save_total_limit=2,
         load_best_model_at_end=False,
         dataloader_num_workers=2,
-        remove_unused_columns=True,
+        remove_unused_columns=False,   # E16: Trainer must NOT drop 'completion_start'
         seed=args.seed,
     )
 
