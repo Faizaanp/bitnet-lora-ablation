@@ -3,6 +3,23 @@
 Prerequisite: all Phase-0 gates recorded (`pilot.md`).
 Selection eval = `--use_sample_manifest` (the locked 100-example sample).
 
+## Per-session preflight (run ONCE per Colab session — /content is wiped each time)
+
+```python
+from google.colab import drive
+drive.mount('/content/drive')
+WORK = '/content/drive/MyDrive/bitnet_v2'; REPO = '/content/bitnet_v2'
+%env HF_HOME={WORK}/hf_cache          # 4.5 GB BF16 model: download ONCE, never again
+!test -d {REPO} || (cd /content && unzip -q conferencepaper.zip -d {REPO})
+!cd {REPO} && pip -q install -r requirements.txt
+!test -f {WORK}/data/spider_train.jsonl && echo DATA_OK || echo RUN_EXTRACT_FIRST
+```
+`DATA_OK` → proceed. Otherwise run `run_all.py` steps 2–3 first.
+
+All commands below assume this preflight has run. If a session dies mid-run, re-run
+only the interrupted command — Drive has the partial checkpoint; add `--resume` to
+continue from the last epoch checkpoint.
+
 All commands assume: `os.chdir(REPO)`, Drive mounted, `{WORK}/data` prepared.
 
 ## Run 1–4: Rank sweep (target_modules=all)
