@@ -11,8 +11,8 @@ Usage:
         --output_dir runs/bitnet_r8_all_lr1e4
 
 Outputs:
-    eval_results.json      — per-example predictions + scores
-    eval_summary.json      — aggregate metrics, component scores, difficulty breakdown
+    eval_results.json      â€” per-example predictions + scores
+    eval_summary.json      â€” aggregate metrics, component scores, difficulty breakdown
 """
 
 import argparse
@@ -148,13 +148,13 @@ def analyze_sql_components(pred_sql: str, gold_sql: str) -> dict:
 
         clause_key = clause.lower().replace(" ", "_")
 
-        # Both absent → match (vacuously true)
+        # Both absent â†’ match (vacuously true)
         if not pred_clause and not gold_clause:
             components[clause_key] = True
-        # One absent → mismatch
+        # One absent â†’ mismatch
         elif not pred_clause or not gold_clause:
             components[clause_key] = False
-        # Both present → compare normalized
+        # Both present â†’ compare normalized
         else:
             components[clause_key] = (
                 re.sub(r"\s+", " ", pred_clause.lower()) ==
@@ -177,11 +177,11 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
     # Use float16 on T4; bfloat16 only on Ampere+ (A100, L4, etc.)
     bf16_supported = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     compute_dtype  = torch.bfloat16 if bf16_supported else torch.float16
-    print(f"  bf16 supported: {bf16_supported} → using {compute_dtype}")
+    print(f"  bf16 supported: {bf16_supported} â†’ using {compute_dtype}")
 
     if model_type == "bitnet":
         model = AutoModelForCausalLM.from_pretrained(
-            cfg.BITNET_MODEL_ID, torch_dtype=torch.bfloat16, device_map="auto",
+            cfg.BITNET_MODEL_ID, dtype=torch.bfloat16, device_map="auto",
         )
         tokenizer = AutoTokenizer.from_pretrained(cfg.BITNET_MODEL_ID, fix_mistral_regex=True)
     elif model_type == "qwen_4bit":
@@ -191,7 +191,7 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
         )
         model = AutoModelForCausalLM.from_pretrained(
             cfg.QWEN_MODEL_ID, quantization_config=bnb_config,
-            torch_dtype=torch.bfloat16, device_map="auto",
+            dtype=torch.bfloat16, device_map="auto",
             attn_implementation="eager", trust_remote_code=True,
         )
         tokenizer = AutoTokenizer.from_pretrained(cfg.QWEN_MODEL_ID, trust_remote_code=True)
@@ -221,7 +221,7 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
 # ---------------------------------------------------------------------------
 
 def build_db_path_map(db_dirs: list) -> dict:
-    """Build db_id → sqlite file path mapping."""
+    """Build db_id â†’ sqlite file path mapping."""
     db_map = {}
     for d in db_dirs:
         if not os.path.exists(d):
@@ -238,7 +238,7 @@ def build_db_path_map(db_dirs: list) -> dict:
 def evaluate(args):
     """Run full evaluation pipeline."""
     print(f"\n{'='*60}")
-    print(f"Spider Evaluation — {args.model_type}")
+    print(f"Spider Evaluation â€” {args.model_type}")
     print(f"{'='*60}")
 
     model, tokenizer = load_model(
@@ -261,10 +261,10 @@ def evaluate(args):
             if line.strip():
                 examples.append(json.loads(line))
 
-    # v2 sampling discipline (spec §5.1/5.2):
-    #   --max_examples 0        → full split (full-dev finals)
-    #   --use_sample_manifest   → the locked 100-example selection file
-    #   --max_examples N        → first N in file order (smoke runs only)
+    # v2 sampling discipline (spec Â§5.1/5.2):
+    #   --max_examples 0        â†’ full split (full-dev finals)
+    #   --use_sample_manifest   â†’ the locked 100-example selection file
+    #   --max_examples N        â†’ first N in file order (smoke runs only)
     if getattr(args, "use_sample_manifest", False):
         sample_path = os.path.join(args.data_dir, "val_sample_100.jsonl")
         with open(sample_path) as f:
@@ -273,7 +273,7 @@ def evaluate(args):
               f"from {sample_path}")
     elif args.max_examples and args.max_examples < len(examples):
         examples = examples[: args.max_examples]
-        print(f"  [SMOKE] first {len(examples)} examples — NOT for paper "
+        print(f"  [SMOKE] first {len(examples)} examples â€” NOT for paper "
               f"numbers (spec 5.1)")
     else:
         print(f"  Evaluating on FULL split: {len(examples)} examples "
@@ -329,7 +329,7 @@ def evaluate(args):
         gen_thread.start()
         gen_thread.join(timeout=120)   # 120-second per-example hard limit
         if gen_thread.is_alive():
-            print(f"  [WARN] Example {i+1} timed out after 120s — skipping")
+            print(f"  [WARN] Example {i+1} timed out after 120s â€” skipping")
 
         generated = generated_holder[0]
         pred_sql = extract_sql(generated)
@@ -491,7 +491,7 @@ def main():
                         help="evaluate on the locked val_sample_100.jsonl")
     parser.add_argument("--engine", default="eager",
                         choices=["eager", "compile"],
-                        help="inference engine for generation (spec §6)")
+                        help="inference engine for generation (spec Â§6)")
     parser.add_argument("--zero_shot", action="store_true",
                         help="evaluate base model WITHOUT LoRA adapter")
     parser.add_argument("--seed", type=int, default=None,
