@@ -163,9 +163,14 @@ def format_full_example(schema: str, question: str, sql: str) -> str:
 def stratified_sample_indices(examples: list, k: int, seed: int) -> list:
     """Deterministic, difficulty-stratified index selection (spec §5.1).
 
-    Quota per difficulty tier = round(k * tier_share), adjusted so the
-    total equals k exactly. Selection within a tier uses seeded RNG over
-    the tier's positional indices. Returns POSITIONS into `examples`.
+    Quota per difficulty tier = round(k * tier_share), redistributed so the
+    total equals k EXACTLY (E17 B#13: the old single-tier drift fix could
+    not always reach k). Selection within a tier uses seeded RNG over the
+    tier's positional indices. Returns POSITIONS into `examples`.
+
+    NOTE (E17 B#3): this Spider copy ships no gold `difficulty` labels, so
+    every row lands in one tier and this degrades — by design and visibly,
+    via the data_audit tier report — to a seeded random sample.
     """
     by_tier = {}
     for pos, ex in enumerate(examples):
@@ -173,25 +178,48 @@ def stratified_sample_indices(examples: list, k: int, seed: int) -> list:
         by_tier.setdefault(tier, []).append(pos)
 
     total = len(examples)
+    tiers = sorted(by_tier.keys())
     quotas = {}
     assigned = 0
-    tiers = sorted(by_tier.keys())
     for tier in tiers:
         q = int(round(k * len(by_tier[tier]) / total))
         quotas[tier] = min(q, len(by_tier[tier]))
         assigned += quotas[tier]
-    # fix rounding drift on the largest tier
-    if assigned != k and tiers:
-        biggest = max(tiers, key=lambda t: len(by_tier[t]))
-        room = len(by_tier[biggest]) - quotas[biggest]
-        need = min(abs(k - assigned), room)
-        quotas[biggest] += need if assigned < k else -need
+
+    # Redistribute rounding drift across tiers with head-room until exact.
+    # (round() can overshoot when tier shares don't divide k cleanly.)
+    guard = 0
+    while assigned != k and guard < 10 * len(tiers) + 10:
+        guard += 1
+        progressed = False
+        for tier in tiers:
+            if assigned == k:
+                break
+            if assigned < k:
+                room = len(by_tier[tier]) - quotas[tier]
+                if room > 0:
+                    quotas[tier] += 1
+                    assigned += 1
+                    progressed = True
+            else:
+                if quotas[tier] > 0:
+                    quotas[tier] -= 1
+                    assigned -= 1
+                    progressed = True
+        if not progressed:
+            break
+    if assigned != k:
+        raise RuntimeError(
+            f"cannot draw exactly k={k} from tiers {by_tier} — quotas "
+            f"sum to {assigned}"
+        )
 
     rng = random.Random(seed)
     picked = []
     for tier in tiers:
         tier_positions = sorted(by_tier[tier])
         picked.extend(rng.sample(tier_positions, quotas[tier]))
+    assert len(picked) == k, f"sample drew {len(picked)}, expected {k}"
     return sorted(picked)
 
 
@@ -483,6 +511,17 @@ def main():
     picked = stratified_sample_indices(
         val_examples, cfg.VAL_SAMPLE_SIZE, seed=cfg.VAL_SAMPLE_SEED
     )
+    # E17 B#3: make stratification REALITY visible — this Spider copy ships
+    # no gold difficulty labels, so the sample is a seeded random draw, not
+    # a stratified one. Record tier counts so the paper can't claim more.
+    tiers_seen = {}
+    for ex in val_examples:
+        tiers_seen[ex.get("difficulty") or "unknown"] = \
+            tiers_seen.get(ex.get("difficulty") or "unknown", 0) + 1
+    sample_tiers = {}
+    for i in picked:
+        t = val_examples[i].get("difficulty") or "unknown"
+        sample_tiers[t] = sample_tiers.get(t, 0) + 1
     sample_path = os.path.join(args.output_dir, "val_sample_100.jsonl")
     with open(sample_path, "w", encoding="utf-8") as f:
         for i in picked:
@@ -493,6 +532,7 @@ def main():
         "size": len(picked),
         "seed": cfg.VAL_SAMPLE_SEED,
         "indices": picked,
+        "stratified": len(tiers_seen) > 1,
         "note": "fixed once; NEVER regenerate — comparability (spec 5.1)",
     }
     with open(os.path.join(args.output_dir, "sample_manifest.json"), "w") as f:
@@ -500,6 +540,12 @@ def main():
 
     print(f"  Fixed eval sample: {len(picked)} -> {sample_path}")
     print(f"  Manifest: sample_manifest.json")
+    if len(tiers_seen) > 1:
+        print(f"  Val tiers: {tiers_seen} -> sample tiers: {sample_tiers}")
+    else:
+        print(f"  [WARN] no gold difficulty labels in this Spider copy — "
+              f"sample is a seeded random draw, NOT stratified (findings-v2 "
+              f"B#3); difficulty tables in the paper are heuristic")
 
     dev_count = 0
     with open(os.path.join(args.output_dir, "spider_dev.jsonl")) as f:
@@ -510,6 +556,9 @@ def main():
         "train": len(train), "val": len(val), "dev": dev_count,
         "sample": len(picked),
         "dev_size_matches_constant": dev_count == cfg.FULL_DEV_SIZE,
+        "val_tiers": tiers_seen,
+        "sample_tiers": sample_tiers,
+        "stratified": len(tiers_seen) > 1,
     }
     with open(os.path.join(args.output_dir, "data_audit.json"), "w") as f:
         json.dump(audit, f, indent=2)

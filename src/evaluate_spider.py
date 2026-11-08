@@ -11,8 +11,8 @@ Usage:
         --output_dir runs/bitnet_r8_all_lr1e4
 
 Outputs:
-    eval_results.json      â€” per-example predictions + scores
-    eval_summary.json      â€” aggregate metrics, component scores, difficulty breakdown
+    eval_results.json      — per-example predictions + scores
+    eval_summary.json      — aggregate metrics, component scores, difficulty breakdown
 """
 
 import argparse
@@ -76,8 +76,12 @@ def get_sql_stopping_criteria(tokenizer) -> StoppingCriteriaList:
 # Metrics
 # ---------------------------------------------------------------------------
 
-def execution_match(pred_sql: str, gold_sql: str, db_path: str) -> bool:
-    """Execute both queries and compare result sets. Timeout after 5 seconds."""
+def execution_match(pred_sql: str, gold_sql: str, db_path: str):
+    """Execute both queries and compare result sets. Timeout after 5 seconds.
+
+    Returns True / False, or None on timeout (E17 B#7) — callers must treat
+    None as its own category, never as a plain incorrect answer.
+    """
     if not db_path or not os.path.exists(db_path):
         return False
 
@@ -101,6 +105,10 @@ def execution_match(pred_sql: str, gold_sql: str, db_path: str) -> bool:
     t = threading.Thread(target=_run, daemon=True)
     t.start()
     t.join(timeout=5)          # hard 5-second wall-clock timeout
+    if t.is_alive():
+        # E17 B#7: distinguish timeout from a genuine wrong result — a
+        # timed-out query is scored separately (never silently "incorrect").
+        return None
     return result[0]
 
 
@@ -148,13 +156,13 @@ def analyze_sql_components(pred_sql: str, gold_sql: str) -> dict:
 
         clause_key = clause.lower().replace(" ", "_")
 
-        # Both absent â†’ match (vacuously true)
+        # Both absent → None: vacuous match, excluded from accuracy (E17 B#8)
         if not pred_clause and not gold_clause:
-            components[clause_key] = True
-        # One absent â†’ mismatch
+            components[clause_key] = None
+        # One absent → mismatch
         elif not pred_clause or not gold_clause:
             components[clause_key] = False
-        # Both present â†’ compare normalized
+        # Both present → compare normalized
         else:
             components[clause_key] = (
                 re.sub(r"\s+", " ", pred_clause.lower()) ==
@@ -177,7 +185,7 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
     # Use float16 on T4; bfloat16 only on Ampere+ (A100, L4, etc.)
     bf16_supported = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     compute_dtype  = torch.bfloat16 if bf16_supported else torch.float16
-    print(f"  bf16 supported: {bf16_supported} â†’ using {compute_dtype}")
+    print(f"  bf16 supported: {bf16_supported} → using {compute_dtype}")
 
     if model_type == "bitnet":
         model = AutoModelForCausalLM.from_pretrained(
@@ -221,7 +229,7 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
 # ---------------------------------------------------------------------------
 
 def build_db_path_map(db_dirs: list) -> dict:
-    """Build db_id â†’ sqlite file path mapping."""
+    """Build db_id → sqlite file path mapping."""
     db_map = {}
     for d in db_dirs:
         if not os.path.exists(d):
@@ -238,7 +246,7 @@ def build_db_path_map(db_dirs: list) -> dict:
 def evaluate(args):
     """Run full evaluation pipeline."""
     print(f"\n{'='*60}")
-    print(f"Spider Evaluation â€” {args.model_type}")
+    print(f"Spider Evaluation — {args.model_type}")
     print(f"{'='*60}")
 
     model, tokenizer = load_model(
@@ -261,19 +269,22 @@ def evaluate(args):
             if line.strip():
                 examples.append(json.loads(line))
 
-    # v2 sampling discipline (spec Â§5.1/5.2):
-    #   --max_examples 0        â†’ full split (full-dev finals)
-    #   --use_sample_manifest   â†’ the locked 100-example selection file
-    #   --max_examples N        â†’ first N in file order (smoke runs only)
+    # v2 sampling discipline (spec §5.1/5.2):
+    #   --max_examples 0        → full split (full-dev finals)
+    #   --use_sample_manifest   → the locked 100-example selection file (val!)
+    #   --max_examples N        → first N in file order (smoke runs only)
     if getattr(args, "use_sample_manifest", False):
         sample_path = os.path.join(args.data_dir, "val_sample_100.jsonl")
         with open(sample_path) as f:
             examples = [json.loads(l) for l in f if l.strip()]
+        # E17 B#1: the manifest is the VAL sample — force the split label so
+        # artifacts are named/evaluated as val, never mislabeled as dev.
+        args.eval_split = "val"
         print(f"  Locked val sample: {len(examples)} examples "
               f"from {sample_path}")
     elif args.max_examples and args.max_examples < len(examples):
         examples = examples[: args.max_examples]
-        print(f"  [SMOKE] first {len(examples)} examples â€” NOT for paper "
+        print(f"  [SMOKE] first {len(examples)} examples — NOT for paper "
               f"numbers (spec 5.1)")
     else:
         print(f"  Evaluating on FULL split: {len(examples)} examples "
@@ -287,7 +298,9 @@ def evaluate(args):
     results = []
     ex_correct = 0
     em_correct = 0
-    component_totals = defaultdict(lambda: {"correct": 0, "total": 0})
+    timeouts = 0          # E17 B#7: 5-second execution timeouts (own category)
+    db_missing = 0        # E17 B#6: rows whose db could not be resolved
+    component_totals = defaultdict(lambda: {"correct": 0, "total": 0, "vacuous": 0})
     difficulty_stats = defaultdict(lambda: {"total": 0, "ex": 0, "em": 0})
 
     t_start = time.time()
@@ -329,24 +342,35 @@ def evaluate(args):
         gen_thread.start()
         gen_thread.join(timeout=120)   # 120-second per-example hard limit
         if gen_thread.is_alive():
-            print(f"  [WARN] Example {i+1} timed out after 120s â€” skipping")
+            print(f"  [WARN] Example {i+1} timed out after 120s — skipping")
 
         generated = generated_holder[0]
         pred_sql = extract_sql(generated)
 
         # Database path
         db_id = ex.get("db_id", "")
-        db_path = ex.get("db_path", "") or db_map.get(db_id, "")
-
         # Metrics
         gold_sql = ex["gold_sql"]
-        is_ex = execution_match(pred_sql, gold_sql, db_path)
+        # E17 B#6: prefer a resolvable path — the baked-in db_path is
+        # machine-specific (Kaggle/local) and silently scored EX=0 on Colab.
+        db_path = ex.get("db_path", "")
+        if not (db_path and os.path.exists(db_path)):
+            db_path = db_map.get(db_id, "")
+        ex_result = execution_match(pred_sql, gold_sql, db_path)
+        # E17 B#7: None == 5-second execution timeout — its own category,
+        # counted separately and never silently folded into "incorrect"
+        ex_timeout = ex_result is None
+        is_ex = ex_result is True
+        if not db_path:
+            db_missing += 1
         is_em = exact_match(pred_sql, gold_sql)
 
         if is_ex:
             ex_correct += 1
         if is_em:
             em_correct += 1
+        if ex_timeout:
+            timeouts += 1
 
         # Component analysis
         components = analyze_sql_components(pred_sql, gold_sql)
@@ -354,6 +378,9 @@ def evaluate(args):
             component_totals[comp]["total"] += 1
             if match:
                 component_totals[comp]["correct"] += 1
+            elif match is None:
+                # E17 B#8: clause in neither query — vacuous, report separately
+                component_totals[comp]["vacuous"] += 1
 
         # Difficulty analysis
         difficulty = ex.get("difficulty", "") or classify_difficulty(gold_sql)
@@ -372,8 +399,10 @@ def evaluate(args):
             "pred_sql": pred_sql,
             "generated_raw": generated,
             "execution_match": is_ex,
+            "ex_timeout": ex_timeout,
             "exact_match": is_em,
             "difficulty": difficulty,
+            "db_path_resolved": bool(db_path),
             "components": components,
         })
 
@@ -385,26 +414,41 @@ def evaluate(args):
     em_score = round(em_correct / total * 100, 2) if total > 0 else 0
 
     component_scores = {}
+    vacuous_counts = {}
     for comp, stats in sorted(component_totals.items()):
         n = stats["total"]
+        vac = stats.get("vacuous", 0)
+        vacuous_counts[comp] = vac
+        # E17 B#8: accuracy over non-vacuous rows only — "having 99% correct"
+        # was an artifact of clauses present in NEITHER query.
+        denom = n - vac
         component_scores[comp] = {
             "correct": stats["correct"],
             "total": n,
-            "accuracy": round(stats["correct"] / n * 100, 2) if n > 0 else 0,
+            "vacuous": vac,
+            "accuracy": round(stats["correct"] / denom * 100, 2) if denom > 0 else 0,
         }
 
+    # E17 B#14: reconcile tiers to the full example count — non-canonical
+    # labels (this Spider copy ships none; heuristic fills in) land in
+    # "unknown" instead of vanishing from the table.
     difficulty_breakdown = {}
-    for diff in ["easy", "medium", "hard", "extra"]:
-        if diff in difficulty_stats:
-            s = difficulty_stats[diff]
-            n = s["total"]
-            difficulty_breakdown[diff] = {
-                "total": n,
-                "ex_correct": s["ex"],
-                "ex_accuracy": round(s["ex"] / n * 100, 2) if n > 0 else 0,
-                "em_correct": s["em"],
-                "em_accuracy": round(s["em"] / n * 100, 2) if n > 0 else 0,
-            }
+    for diff in list(difficulty_stats.keys()):
+        s = difficulty_stats[diff]
+        n = s["total"]
+        difficulty_breakdown[diff] = {
+            "total": n,
+            "ex_correct": s["ex"],
+            "ex_accuracy": round(s["ex"] / n * 100, 2) if n > 0 else 0,
+            "em_correct": s["em"],
+            "em_accuracy": round(s["em"] / n * 100, 2) if n > 0 else 0,
+        }
+    tier_total = sum(s["total"] for s in difficulty_breakdown.values())
+    if tier_total != total:
+        raise RuntimeError(
+            f"difficulty tiers cover {tier_total}/{total} examples — "
+            f"unreconciled label set"
+        )
 
     summary = {
         "model_type": args.model_type,
@@ -416,7 +460,11 @@ def evaluate(args):
         "ex_correct": ex_correct,
         "em_correct": em_correct,
         "component_scores": component_scores,
+        "component_vacuous_counts": vacuous_counts,
         "difficulty_breakdown": difficulty_breakdown,
+        # E17 B#3: this Spider copy has no gold difficulty labels; tiers are
+        # the documented heuristic — state it in the artifact.
+        "difficulty_source": "heuristic classify_difficulty (Spider copy ships no gold labels)",
         "eval_time_sec": round(eval_time, 1),
         "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2),
     }
@@ -427,6 +475,11 @@ def evaluate(args):
         "run_label": args.run_label,
         "checkpoint": args.checkpoint_dir,
         "torch_version": torch.__version__,
+        # E17 B#1/B#7 provenance
+        "used_sample_manifest": bool(getattr(args, "use_sample_manifest", False)),
+        "sample_size": total if getattr(args, "use_sample_manifest", False) else None,
+        "ex_timeouts": timeouts,
+        "db_missing": db_missing,
     })
 
     # Save
@@ -480,7 +533,7 @@ def main():
                         help="Directory containing Spider SQLite databases")
     parser.add_argument("--output_dir", type=str, default=None,
                         help="Output directory (default: same as checkpoint parent)")
-    parser.add_argument("--max_examples", type=int, default=300,
+    parser.add_argument("--max_examples", type=int, default=0,
                         help="Max examples to evaluate (default: 300 for speed). Use 0 for all.")
     parser.add_argument("--max_new_tokens", type=int, default=None,
                         help="Override max new tokens for generation (default: from config)")
@@ -491,7 +544,7 @@ def main():
                         help="evaluate on the locked val_sample_100.jsonl")
     parser.add_argument("--engine", default="eager",
                         choices=["eager", "compile"],
-                        help="inference engine for generation (spec Â§6)")
+                        help="inference engine for generation (spec §6)")
     parser.add_argument("--zero_shot", action="store_true",
                         help="evaluate base model WITHOUT LoRA adapter")
     parser.add_argument("--seed", type=int, default=None,

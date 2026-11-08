@@ -69,7 +69,7 @@ import os; os.environ.pop("TORCHDYNAMO_DISABLE", None)
 !python src/evaluate_spider.py \
     --checkpoint_dir {WORK}/runs/none --model_type bitnet \
     --data_dir {WORK}/data --spider_db_dir {WORK}/spider/database \
-    --output_dir {WORK}/results/pilot --split val --max_examples 5 \
+    --output_dir {WORK}/results/pilot --eval_split val --max_examples 5 \
     --zero_shot --run_label pilot_zero_shot
 ```
 
@@ -89,7 +89,7 @@ NOTE: `--checkpoint_dir {WORK}/runs/none` is a dummy path; with
 !python src/evaluate_spider.py \
     --checkpoint_dir {WORK}/runs/none --model_type bitnet \
     --data_dir {WORK}/data --spider_db_dir {WORK}/spider/database \
-    --output_dir {WORK}/results/pilot_compile --split val --max_examples 5 \
+    --output_dir {WORK}/results/pilot_compile --eval_split val --max_examples 5 \
     --zero_shot --engine compile --run_label pilot_compile
 ```
 

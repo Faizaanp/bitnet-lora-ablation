@@ -34,7 +34,7 @@ for run in ["<BEST_LABEL>", "best_seed123", "best_seed456",
     !python src/evaluate_spider.py --checkpoint_dir {ck} \
         --model_type bitnet \
         --data_dir {WORK}/data --spider_db_dir {WORK}/spider/database \
-        --output_dir {WORK}/results/b2/{run} --split dev \
+        --output_dir {WORK}/results/b2/{run} --eval_split dev --max_examples 0 \
         --engine compile --seed <SEED> --run_label {run}
 ```
 (For qwen runs use `--model_type qwen_4bit`.)
@@ -45,7 +45,7 @@ for run in ["<BEST_LABEL>", "best_seed123", "best_seed456",
 for m in ["bitnet", "qwen_4bit"]:
     !python src/evaluate_spider.py --checkpoint_dir none --model_type {m} \
         --data_dir {WORK}/data --spider_db_dir {WORK}/spider/database \
-        --output_dir {WORK}/results/b2/zero_shot_{m} --split dev \
+        --output_dir {WORK}/results/b2/zero_shot_{m} --eval_split dev --max_examples 0 \
         --zero_shot --engine compile --run_label zero_shot_{m}
 ```
 
@@ -58,9 +58,10 @@ for m in ["bitnet", "qwen_4bit"]:
     --b_glob "*qwen_seed42*/eval_results_dev.json" \
     --out {WORK}/results/b2/stats_pair_best_qwen.json
 ```
-(The stats.py CLI is thin: it calls `load_correctness`, `paired_bootstrap`,
-`approximate_randomization`, and `aggregate_seeds` per model across seeds.)
-If the CLI isn't wired yet, use the module directly in a cell:
+(The `stats.py` CLI was added in the E17 audit — it globs relative to
+`--results_dir`, requires exactly one match per side, asserts the two files
+are row-aligned (`assert_pairable`), and runs bootstrap + randomization.
+EX timeouts score 0 via `load_correctness`.)
 
 ```python
 import sys; sys.path.insert(0, f"{REPO}/src")
