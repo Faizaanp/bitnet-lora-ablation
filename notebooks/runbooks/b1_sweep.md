@@ -76,7 +76,8 @@ for ck in sorted(glob.glob(f"{WORK}/runs/*/final")):
 
 ## Selection procedure (record table in `{WORK}/results/b1/selection.md`)
 
-1. Read each `results/b1/<label>/eval_summary.json` → `execution_accuracy`.
+1. Read each `results/b1/<label>/eval_summary_val.json` → `execution_accuracy`.
+   (manifest evals are VAL-split by construction — E17 B#1)
 2. Verify `checkpoint_epoch{N}` val-EX history in `eval_history.json` —
    the best epoch checkpoint (not necessarily `final/`) is the selection
    candidate per spec §5.2. If best-epoch ≠ final, re-run the selection

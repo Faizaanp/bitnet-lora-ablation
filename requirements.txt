@@ -6,6 +6,7 @@ datasets>=2.20
 accelerate>=0.34
 bitsandbytes>=0.44; platform_system != "Windows" or python_version >= "3.9"
 pytest>=8.0
+matplotlib>=3.8   # figures only (build_results.py); CLI/aggregation work without it
 # NOT trl: its collator class moved in 1.17 (E12) and its token-subsequence
 # matching breaks under fix_mistral_regex (E15). src/completion_collator.py
 # replaces it with offset-mapping-based completion masking.

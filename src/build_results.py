@@ -32,27 +32,34 @@ import json
 import os
 import glob
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import matplotlib.ticker as ticker
-import numpy as np
+
+def _plt():
+    """Lazy matplotlib import (E17 B#4): summarize_v2 and the CLI must work
+    on machines without matplotlib — only the figure functions need it."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.ticker as ticker
+    import numpy as np
+    return plt, ticker, np
 
 
 # ---------------------------------------------------------------------------
 # Styling
 # ---------------------------------------------------------------------------
 
-plt.rcParams.update({
-    "font.family": "serif",
-    "font.size": 11,
-    "axes.titlesize": 13,
-    "axes.labelsize": 12,
-    "legend.fontsize": 10,
-    "figure.dpi": 150,
-    "savefig.dpi": 300,
-    "savefig.bbox_inches": "tight",
-})
+def _style(plt):
+    """Apply paper figure styling (called after _plt())."""
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.size": 11,
+        "axes.titlesize": 13,
+        "axes.labelsize": 12,
+        "legend.fontsize": 10,
+        "figure.dpi": 150,
+        "savefig.dpi": 300,
+        "savefig.bbox_inches": "tight",
+    })
 
 COLORS = {
     "bitnet": "#E63946",
@@ -156,6 +163,8 @@ def export_csvs(runs: list, output_dir: str):
 # ---------------------------------------------------------------------------
 
 def fig_rank_vs_accuracy(runs: list, output_dir: str):
+    plt, ticker, np = _plt()
+    _style(plt)
     """Figure 1: Rank vs Execution Accuracy."""
     rank_runs = [r for r in runs if classify_run(r) == "rank_sweep" and r.get("eval_val_ex") is not None]
     if not rank_runs:
@@ -179,6 +188,8 @@ def fig_rank_vs_accuracy(runs: list, output_dir: str):
 
 
 def fig_accuracy_vs_params(runs: list, output_dir: str):
+    plt, ticker, np = _plt()
+    _style(plt)
     """Figure 2: Accuracy vs Trainable Parameters (Pareto frontier)."""
     bitnet_runs = [r for r in runs if r.get("model_type") == "bitnet" and r.get("eval_val_ex") is not None]
     if not bitnet_runs:
@@ -205,6 +216,8 @@ def fig_accuracy_vs_params(runs: list, output_dir: str):
 
 
 def fig_target_vs_accuracy(runs: list, output_dir: str):
+    plt, ticker, np = _plt()
+    _style(plt)
     """Figure 3: Target-layer configuration vs Accuracy."""
     layer_runs = [r for r in runs if classify_run(r) in ("layer_sweep", "rank_sweep")
                   and r.get("eval_val_ex") is not None]
@@ -249,6 +262,8 @@ def fig_target_vs_accuracy(runs: list, output_dir: str):
 
 
 def fig_lr_vs_accuracy(runs: list, output_dir: str):
+    plt, ticker, np = _plt()
+    _style(plt)
     """Figure 4: Learning rate vs Accuracy."""
     lr_runs = [r for r in runs if classify_run(r) == "lr_sweep" and r.get("eval_val_ex") is not None]
     if not lr_runs:
@@ -272,6 +287,8 @@ def fig_lr_vs_accuracy(runs: list, output_dir: str):
 
 
 def fig_accuracy_vs_memory(runs: list, output_dir: str):
+    plt, ticker, np = _plt()
+    _style(plt)
     """Figure 5: Accuracy vs Peak GPU Memory."""
     scored_runs = [r for r in runs if r.get("eval_val_ex") is not None and r.get("peak_gpu_mem_gb")]
     if not scored_runs:
@@ -301,6 +318,8 @@ def fig_accuracy_vs_memory(runs: list, output_dir: str):
 
 
 def fig_throughput(runs_dir: str, output_dir: str):
+    plt, ticker, np = _plt()
+    _style(plt)
     """Figure 6: BitNet vs Qwen throughput/latency."""
     models = {}
     for bm_file in glob.glob(os.path.join(runs_dir, "../results/benchmark_*.json")):
@@ -447,9 +466,11 @@ def summarize_v2(results_dir: str):
             with open(cfg_path) as f:
                 cfg = json.load(f)
         rows.append({
-            "run_label": s.get("run_label", os.path.basename(os.path.dirname(path))),
+            "run_label": s.get("run_label") or os.path.basename(os.path.dirname(path)),
             "model_type": s.get("model_type", cfg.get("model_type", "?")),
-            "seed": s.get("seed", cfg.get("seed", "?")),
+            # E17 B#11: evaluate_spider ALWAYS writes these keys (None/""), so
+            # .get(k, default) never fired — use `or` for the documented join.
+            "seed": s.get("seed") or cfg.get("seed", "?"),
             "split": s.get("eval_split", "?"),
             "n": s.get("total_examples", "?"),
             "EX": s.get("execution_accuracy", "?"),
@@ -462,9 +483,11 @@ def summarize_v2(results_dir: str):
         json.dump(rows, f, indent=2)
     if rows:
         cols = list(rows[0].keys())
+        # E17 B#19: escape pipes/newlines so a label can't corrupt the table
+        esc = lambda v: str(v).replace("|", "\\|").replace("\n", " ")
         md = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
         for r in rows:
-            md.append("| " + " | ".join(str(r[c]) for c in cols) + " |")
+            md.append("| " + " | ".join(esc(r[c]) for c in cols) + " |")
         with open(os.path.join(results_dir, "aggregate.md"), "w") as f:
             f.write("\n".join(md) + "\n")
     print(f"  Aggregated {len(rows)} eval summaries -> aggregate.json/.md")

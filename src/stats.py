@@ -4,6 +4,7 @@ Pure Python + stdlib random only — no numpy/scipy (CPU-light, import-safe).
 All tests operate on paired per-example correctness vectors (1/0).
 """
 import math
+import os
 import random
 
 
@@ -72,12 +73,20 @@ def approximate_randomization(a, b, n_permutations=10000, seed=42, alpha=0.05):
 
 
 def aggregate_seeds(summaries: list, fields: list) -> dict:
-    """mean/std/n for each field across seed-level eval summaries."""
+    """mean/std/n for each field across seed-level eval summaries.
+
+    E17 B#9: per-field n is reported and a mismatch against len(summaries)
+    is warned about — a field missing from one summary must not silently
+    halve the seed set while `n_seeds` still claims the full count.
+    """
     out = {"n_seeds": len(summaries)}
     for field in fields:
         vals = [s[field] for s in summaries if field in s]
         if not vals:
             continue
+        if len(vals) != len(summaries):
+            print(f"[stats][WARN] field '{field}': {len(vals)}/{len(summaries)} "
+                  f"summaries carry it — mean±std computed over {len(vals)}")
         mean = sum(vals) / len(vals)
         if len(vals) > 1:
             var = sum((v - mean) ** 2 for v in vals) / (len(vals) - 1)
@@ -88,14 +97,110 @@ def aggregate_seeds(summaries: list, fields: list) -> dict:
             "mean": round(mean, 4),
             "std": round(std, 4),
             "values": vals,
+            "n": len(vals),
         }
     return out
 
 
 def load_correctness(results_path: str) -> list:
     """Extract the per-example EX correctness vector from an eval_results
-    JSON (order-stable — pairs across models via identical eval files)."""
+    JSON. E17 B#10: EX timeouts score 0 (never silently dropped) and the
+    vector is anchored on the row identity used for pairing."""
     import json
     with open(results_path, encoding="utf-8") as f:
         rows = json.load(f)
-    return [1 if r["execution_match"] else 0 for r in rows]
+    vec = []
+    for r in rows:
+        if r.get("ex_timeout"):
+            vec.append(0)     # timeout is its own category, not a match
+        else:
+            vec.append(1 if r["execution_match"] else 0)
+    return vec
+
+
+def load_row_keys(results_path: str) -> list:
+    """Row identity keys (question + db_id) used to verify that two eval
+    files describe the SAME examples in the SAME order before pairing
+    (E17 B#10: misaligned paired vectors give meaningless p-values)."""
+    import json
+    with open(results_path, encoding="utf-8") as f:
+        rows = json.load(f)
+    keys = [(r.get("question", ""), r.get("db_id", "")) for r in rows]
+    if len(set(keys)) != len(keys):
+        raise RuntimeError(
+            f"{results_path}: row keys are not unique — pairing unsafe"
+        )
+    return keys
+
+
+def assert_pairable(path_a: str, path_b: str) -> None:
+    keys_a, keys_b = load_row_keys(path_a), load_row_keys(path_b)
+    if len(keys_a) != len(keys_b):
+        raise RuntimeError(
+            f"cannot pair {path_a} ({len(keys_a)} rows) with {path_b} "
+            f"({len(keys_b)} rows) — different example sets"
+        )
+    if keys_a != keys_b:
+        for i, (ka, kb) in enumerate(zip(keys_a, keys_b)):
+            if ka != kb:
+                raise RuntimeError(
+                    f"row {i} differs: {ka} vs {kb} — eval files describe "
+                    f"different orders/sets; paired tests would be invalid"
+                )
+
+
+def main():
+    import argparse
+    import glob
+    import json
+
+    ap = argparse.ArgumentParser(
+        description="v2 significance stats (spec §5.3 / B3 runbook)"
+    )
+    ap.add_argument("--results_dir", required=True,
+                    help="directory containing eval_results_*.json files "
+                         "(searched recursively)")
+    ap.add_argument("--pair", required=True, metavar="NAME",
+                    help="label for this pair's output file")
+    ap.add_argument("--a_glob", required=True,
+                    help="glob (relative to results_dir) for model A's "
+                         "eval_results_*.json")
+    ap.add_argument("--b_glob", required=True,
+                    help="glob (relative to results_dir) for model B")
+    ap.add_argument("--n_resamples", type=int, default=10000)
+    ap.add_argument("--n_permutations", type=int, default=10000)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--out", required=True, help="output JSON path")
+    args = ap.parse_args()
+
+    def resolve(g):
+        hits = sorted(glob.glob(os.path.join(args.results_dir, g)))
+        if len(hits) != 1:
+            raise SystemExit(
+                f"--{g[1:] if g.startswith('*') else g} matched "
+                f"{len(hits)} files (want 1): {hits}"
+            )
+        return hits[0]
+
+    path_a, path_b = resolve(args.a_glob), resolve(args.b_glob)
+    print(f"A: {path_a}\nB: {path_b}")
+    assert_pairable(path_a, path_b)
+
+    a, b = load_correctness(path_a), load_correctness(path_b)
+    result = {
+        "pair": args.pair,
+        "a": path_a,
+        "b": path_b,
+        "bootstrap": paired_bootstrap(a, b, n_resamples=args.n_resamples,
+                                      seed=args.seed),
+        "randomization": approximate_randomization(
+            a, b, n_permutations=args.n_permutations, seed=args.seed),
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w") as f:
+        json.dump(result, f, indent=2)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

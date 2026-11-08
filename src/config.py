@@ -40,19 +40,22 @@ DEFAULT_OPTIMIZER = "adamw_torch"
 DEFAULT_SCHEDULER = "cosine"
 DEFAULT_WARMUP_STEPS = 50
 DEFAULT_MAX_SEQ_LENGTH = 2048     # BitNet max context = 4096, we use half
-DEFAULT_NUM_EPOCHS = 1            # 1 epoch; user said 1 or 2 max
+DEFAULT_NUM_EPOCHS = 3            # v1 paper's published recipe; per-epoch val-EX
+                                 # gives the convergence curve the ISCMI
+                                 # reviewer asked for (E17 H4). ~2 GPU-h/run
+                                 # on L4 — well within budget.
 DEFAULT_SEED = 42
 DEFAULT_MAX_GRAD_NORM = 1.0
 DEFAULT_WEIGHT_DECAY = 0.01
 
-# Batch size — constrained by T4 15GB VRAM
+# Batch size — constrained by L4 24GB VRAM (Colab target, findings-v2 §1)
 # BitNet BF16: ~11.58 GB per micro-batch → must use batch=1
 BITNET_MICRO_BATCH = 1
-BITNET_GRAD_ACCUM = 8             # × 2 GPUs = effective batch 16
+BITNET_GRAD_ACCUM = 8             # × 1 GPU = effective batch 8
 
-# Qwen 4-bit: more comfortable on T4
+# Qwen 4-bit: more comfortable on L4
 QWEN_MICRO_BATCH = 2
-QWEN_GRAD_ACCUM = 4              # × 2 GPUs = effective batch 16
+QWEN_GRAD_ACCUM = 4              # × 1 GPU = effective batch 8
 
 # =============================================================================
 # Data Splits

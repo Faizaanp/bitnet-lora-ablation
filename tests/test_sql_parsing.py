@@ -28,6 +28,59 @@ class TestExtractSql:
         out = extract_sql("SELECT a FROM t\n-- explanation\nSELECT b")
         assert out == "SELECT a FROM t"
 
+    def test_E17_any_comment_line_breaks(self):
+        """E17 B#18: ANY '--' line breaks extraction — a plain comment must
+        not swallow the rest of the query (SQLite would comment it out)."""
+        out = extract_sql("SELECT a FROM t\n-- plain note\nWHERE a = 1")
+        assert out == "SELECT a FROM t"
+
+
+class TestNormalizeSqlLiterals:
+    """E17 B#12: string-literal case is semantically meaningful in SQL."""
+
+    def test_literal_case_matters(self):
+        assert normalize_sql("SELECT a FROM t WHERE n = 'France'") == \
+               normalize_sql("SELECT A FROM T WHERE n = 'France'")
+        assert normalize_sql("SELECT a FROM t WHERE n = 'FRANCE'") != \
+               normalize_sql("SELECT a FROM t WHERE n = 'France'")
+
+    def test_keyword_and_identifier_case_still_ignored(self):
+        assert normalize_sql("SELECT A FROM T") == normalize_sql("select a from t")
+
+    def test_escaped_quote_literals(self):
+        a = normalize_sql("SELECT a FROM t WHERE n = 'O''Brien'")
+        b = normalize_sql("SELECT a FROM t WHERE n = 'O''Brien'")
+        assert a == b
+        assert a != normalize_sql("SELECT a FROM t WHERE n = 'O''brien'")
+
+
+class TestAnalyzeSqlComponents:
+    """E17 B#8: vacuously-absent clauses are None, not True."""
+
+    def test_both_absent_is_none(self):
+        from evaluate_spider import analyze_sql_components
+        comps = analyze_sql_components(
+            "SELECT name FROM singer",          # no ORDER BY
+            "SELECT name FROM singer",          # no ORDER BY
+        )
+        assert comps["order_by"] is None
+
+    def test_present_in_gold_missing_in_pred_is_false(self):
+        from evaluate_spider import analyze_sql_components
+        comps = analyze_sql_components(
+            "SELECT name FROM singer",
+            "SELECT name FROM singer ORDER BY name",
+        )
+        assert comps["order_by"] is False
+
+    def test_matching_clause_is_true(self):
+        from evaluate_spider import analyze_sql_components
+        comps = analyze_sql_components(
+            "SELECT name FROM singer ORDER BY name",
+            "SELECT name FROM singer ORDER BY name",
+        )
+        assert comps["order_by"] is True
+
 
 class TestNormalizeSql:
     def test_lowercase_and_ws(self):

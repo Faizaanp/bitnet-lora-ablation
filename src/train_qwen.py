@@ -29,6 +29,7 @@ from transformers import (
     TrainingArguments,
     Trainer,
     TrainerCallback,
+    set_seed,
 )
 from peft import LoraConfig, get_peft_model, TaskType, prepare_model_for_kbit_training
 from peft_torchao_guard import apply_guard as _apply_peft_torchao_guard
@@ -39,7 +40,7 @@ import config as cfg
 
 from completion_collator import CompletionOnlyCollator, verify_template_matches, completion_start_indices
 
-from train_callbacks import EpochEXCallback, build_sample
+from train_callbacks import EpochEXCallback, build_sample, build_db_map
 
 
 def get_environment_info():
@@ -102,6 +103,13 @@ def load_model_and_tokenizer():
         trust_remote_code=True,
     )
 
+    # E17 H3: pin + record the HF snapshot revision used for this run.
+    try:
+        from huggingface_hub import model_info
+        model_revision = model_info(cfg.QWEN_MODEL_ID).sha
+    except Exception:
+        model_revision = "unknown"
+
     tokenizer = AutoTokenizer.from_pretrained(
         cfg.QWEN_MODEL_ID, trust_remote_code=True,
     )
@@ -112,7 +120,7 @@ def load_model_and_tokenizer():
     tokenizer.padding_side = "right"
 
     print(f"  Model memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
-    return model, tokenizer
+    return model, tokenizer, model_revision
 
 
 def load_data(data_dir: str):
@@ -146,20 +154,42 @@ def train(args):
 
     run_id = generate_run_id(args)
     print(f"\n{'='*60}")
-    print(f"Qwen 4-bit LoRA Training â€” Run: {run_id}")
+    print(f"Qwen 4-bit LoRA Training — Run: {run_id}")
     print(f"{'='*60}")
-
-    # Save run config
-    run_config = vars(args).copy()
-    run_config["run_id"] = run_id
-    run_config["command"] = " ".join(sys.argv)
-    with open(os.path.join(args.output_dir, "run_config.json"), "w") as f:
-        json.dump(run_config, f, indent=2, default=str)
 
     alpha = args.alpha if args.alpha else args.rank * cfg.DEFAULT_ALPHA_MULTIPLIER
 
-    model, tokenizer = load_model_and_tokenizer()
+    model, tokenizer, model_revision = load_model_and_tokenizer()
     train_dataset, val_dataset = load_data(args.data_dir)
+
+    # Enriched run config (E17 M6/H3): derived alpha, revision, data hashes
+    run_config = vars(args).copy()
+    run_config.update({
+        "run_id": run_id,
+        "command": " ".join(sys.argv),
+        "alpha_effective": alpha,
+        "model_revision": model_revision,
+    })
+    import hashlib
+
+    def _sha256(path):
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    for name in ("spider_train.jsonl", "spider_val.jsonl", "spider_dev.jsonl"):
+        p = os.path.join(args.data_dir, name)
+        if os.path.isfile(p):
+            run_config[f"{name}_sha256"] = _sha256(p)
+    manifest = os.path.join(args.data_dir, "sample_manifest.json")
+    if os.path.isfile(manifest):
+        run_config["sample_manifest_sha256"] = _sha256(manifest)
+        with open(manifest) as f:
+            run_config["sample_manifest_seed"] = json.load(f).get("seed")
+    with open(os.path.join(args.output_dir, "run_config.json"), "w") as f:
+        json.dump(run_config, f, indent=2, default=str)
 
     print(f"\n  LoRA config:")
     print(f"    rank: {args.rank}, alpha: {alpha}, LR: {args.learning_rate}")
@@ -174,7 +204,7 @@ def train(args):
         target_modules=args.target_modules,
     )
 
-    # Data collator â€” local, offset-mapping based (fusion-immune; E12/E15).
+    # Data collator — local, offset-mapping based (fusion-immune; E12/E15).
     # Not trl's: its token-subsequence matching silently breaks under the
     # mistral-regex fix, and its import fails on current environments anyway.
     data_collator = CompletionOnlyCollator(tokenizer=tokenizer)
@@ -186,7 +216,7 @@ def train(args):
     )
     print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
-    # Tokenize â€” completion boundary computed from OFFSET MAPPING in the same
+    # Tokenize — completion boundary computed from OFFSET MAPPING in the same
     # call (immune to token-boundary fusion; findings-v2 E15).
     def tokenize_fn(examples):
         enc = tokenizer(examples["text"], truncation=True,
@@ -202,7 +232,9 @@ def train(args):
     val_dataset = val_dataset.map(tokenize_fn, batched=True,
                                    remove_columns=val_dataset.column_names)
 
-    # Apply LoRA
+    # Apply LoRA — seed FIRST (E17 H1: TrainingArguments' seed only applies
+    # at Trainer init, after lora_A is drawn).
+    set_seed(args.seed)
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     model.gradient_checkpointing_enable(
         gradient_checkpointing_kwargs={"use_reentrant": False}
@@ -235,49 +267,69 @@ def train(args):
         report_to="none",
         save_total_limit=2,
         load_best_model_at_end=False,
-        dataloader_num_workers=2,
+        dataloader_num_workers=0,   # E17 H5: workers would fork collator state
         remove_unused_columns=False,   # E16: Trainer must NOT drop 'completion_start'
         seed=args.seed,
     )
 
     loss_callback = LossCallback()
 
-    # v2: locked sample + db map for per-epoch val-EX (spec 5.1)
+    # v2: locked sample + LIVE db map for per-epoch val-EX (spec 5.1; E17 B5).
     sample = build_sample(args.data_dir)
-    db_map = {}
-    for s in sample:
-        db_map[s["db_id"]] = s.get("db_path", "") or db_map.get(s["db_id"], "")
+    db_map = build_db_map(args.spider_db_dir)
+    unresolved = sorted({ex["db_id"] for ex in sample if not db_map.get(ex["db_id"])})
+    if unresolved:
+        raise RuntimeError(
+            f"{len(unresolved)} sample db_ids have no sqlite under "
+            f"{args.spider_db_dir}: {unresolved[:5]}{'...' if len(unresolved) > 5 else ''}"
+        )
+    sample_meta = {
+        "sample_file": "val_sample_100.jsonl",
+        "sample_size": len(sample),
+        "sample_seed": run_config.get("sample_manifest_seed"),
+        "model_type": "qwen_4bit",
+        "model_revision": model_revision,
+        "db_dir": args.spider_db_dir,
+    }
     ex_callback = EpochEXCallback(
         tokenizer=tokenizer, sample=sample, db_map=db_map,
-        output_dir=args.output_dir, max_new_tokens=128,
+        output_dir=args.output_dir, sample_meta=sample_meta,
     )
 
     trainer = Trainer(
         model=model, args=training_args,
         train_dataset=train_dataset, eval_dataset=val_dataset,
-        data_collator=data_collator, callbacks=[loss_callback, ex_callback],
+        data_collator=data_collator, processing_class=tokenizer,  # E17 M7
+        callbacks=[loss_callback, ex_callback],
     )
-    trainer.tokenizer = tokenizer
 
-    effective_batch = args.batch_size * args.gradient_accumulation * torch.cuda.device_count()
-    print(f"  Effective batch: {effective_batch}, Seed: {args.seed}")
+    world_size = training_args.world_size
+    effective_batch = args.batch_size * args.gradient_accumulation * max(1, world_size)
+    print(f"  Effective batch: {effective_batch} (world_size={max(1, world_size)}), "
+          f"Seed: {args.seed}")
     print(f"  Starting training...\n")
 
     if args.resume:
         last_ckpt = None
         if os.path.isdir(args.output_dir):
-            cands = [d for d in os.listdir(args.output_dir)
-                     if d.startswith("checkpoint-")]
+            cands = []
+            for d in os.listdir(args.output_dir):
+                if d.startswith("checkpoint-") and d.split("-")[-1].isdigit():
+                    cands.append(d)          # E17 B4: skip non-numeric dirs
             if cands:
                 last_ckpt = os.path.join(
                     args.output_dir,
                     sorted(cands, key=lambda d: int(d.split("-")[-1]))[-1],
                 )
+            else:
+                print("  [resume] no numeric checkpoint-* dir; starting fresh")
         print(f"  Resuming from: {last_ckpt}")
         train_result = trainer.train(resume_from_checkpoint=last_ckpt)
     else:
         train_result = trainer.train()
     val_metrics = trainer.evaluate()
+    if "eval_loss" not in val_metrics:      # E17 L2: no silent 0.0 loss
+        raise RuntimeError(f"trainer.evaluate() returned no eval_loss: {val_metrics}")
 
     final_dir = os.path.join(args.output_dir, "final")
     trainer.save_model(final_dir)
@@ -286,7 +338,7 @@ def train(args):
     adapter_size_mb = sum(
         os.path.getsize(os.path.join(final_dir, f))
         for f in os.listdir(final_dir)
-        if os.path.isfile(os.path.join(final_dir, f))
+        if f.startswith("adapter_model.") or f == "adapter_config.json"
     ) / (1024 * 1024)
 
     # Save loss history
@@ -317,6 +369,9 @@ def train(args):
         "final_train_loss": round(train_result.training_loss, 6),
         "final_val_loss": round(val_metrics.get("eval_loss", 0), 6),
         "val_ex_history": ex_callback.history,
+        "model_revision": model_revision,
+        "alpha_effective": alpha,
+        "engine": "eager",
         "training_time_sec": round(run_time, 1),
         "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2),
         "adapter_size_mb": round(adapter_size_mb, 2),
@@ -342,6 +397,10 @@ def main():
         description="Fine-tune Qwen2.5-3B 4-bit with LoRA (matched baseline)"
     )
     parser.add_argument("--data_dir", type=str, default=cfg.DEFAULT_DATA_DIR)
+    parser.add_argument("--spider_db_dir", type=str,
+                        default="/content/drive/MyDrive/bitnet_v2/spider/database",
+                        help="Directory containing Spider SQLite databases "
+                             "(builds the db map for per-epoch val-EX)")
     parser.add_argument("--output_dir", type=str, required=True)
     parser.add_argument("--rank", type=int, default=cfg.DEFAULT_RANK)
     parser.add_argument("--target_modules", nargs="+", default=cfg.ALL_MODULES)
