@@ -86,6 +86,12 @@ class LossCallback(TrainerCallback):
 def load_model_and_tokenizer():
     """Load Qwen2.5-3B with NF4 4-bit quantization."""
     print(f"\nLoading Qwen2.5-3B with NF4 4-bit quantization...")
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "No CUDA GPU visible to this process. Fix: Runtime -> Change "
+            "runtime type -> L4 GPU, then re-run. (Findings-v2 E18.)"
+        )
+    print(f"  GPU: {torch.cuda.get_device_name(0)}")
 
     bnb_config = BitsAndBytesConfig(
         load_in_4bit=True,

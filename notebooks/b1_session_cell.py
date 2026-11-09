@@ -88,6 +88,16 @@ if rc != 0:
           "need matplotlib. Re-check before B2 / Phase 2.")
 sh("pip -q uninstall -y torchao")
 
+# E18: fail fast before the sweep if the runtime has no L4 — accelerate maps
+# everything to cpu and BitNet's loader rejects cpu-mapped device_maps,
+# which burned 6 doomed runs in session 2026-11-09.
+_gpu = subprocess.run("nvidia-smi --query-gpu=name --format=csv,noheader",
+                      shell=True, capture_output=True, text=True).stdout.strip()
+if "L4" not in _gpu:
+    sys.exit(f"[FATAL] runtime GPU is '{_gpu or 'NONE'}' — BitNet needs the L4. "
+             f"Fix: Runtime -> Change runtime type -> L4 GPU, then re-run this cell.")
+print(f"  runtime GPU: {_gpu}")
+
 # Heartbeat during long runs (E18): the lock must prove aliveness even while
 # a 60-90 min training command is in flight, or a second session's re-run
 # could launch the same label concurrently and corrupt its checkpoints.
