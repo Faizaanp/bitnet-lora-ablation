@@ -20,6 +20,30 @@ REPO = "/content/bitnet_v2"
 DB = f"{WORK}/spider/database"
 CULOG = f"{WORK}/results/cu-log-b1.md"
 
+# Concurrency guard with heartbeat: never run two sweep cells at once
+# (same-label writes would corrupt each other's Drive checkpoints), but a
+# hard-killed session must NOT leave a stale lock that blocks resume.
+LOCK = f"{WORK}/results/b1_sweep.lock"
+STALE_MIN = 20
+def lock_alive():
+    if not os.path.isfile(LOCK):
+        return False
+    try:
+        d = json.load(open(LOCK))
+        hb = d.get("heartbeat", d.get("started", 0))
+    except Exception:
+        return False
+    return (time.time() - hb) < STALE_MIN * 60
+def touch_lock():
+    with open(LOCK, "w") as f:
+        json.dump({"pid": os.getpid(),
+                   "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "heartbeat": time.time()}, f)
+if lock_alive():
+    sys.exit(f"[FATAL] another sweep cell is alive (heartbeat < {STALE_MIN} min): "
+             f"{LOCK} — wait for it or delete it on Drive.")
+touch_lock()
+
 def sh(cmd, timeout=14400):
     """Run a shell command; return (rc, tail). 4h cap per step — an
     interrupted training run resumes from its latest checkpoint on re-run."""
@@ -117,6 +141,8 @@ for label, st in status.items():
     print(f"  {label:26s} {st}")
 done = sum(1 for st in status.values() if st.startswith(("DONE", "OK")))
 print(f"\n  {done}/9 complete. CU log: {CULOG}")
+if os.path.isfile(LOCK):
+    os.remove(LOCK)   # normal completion releases the lock
 if done == 9:
     print("\n  ALL 9 DONE. Next step: selection evals on the locked 100-sample:")
     print(f"    see notebooks/runbooks/b1_sweep.md (Step 'Selection evals')")
