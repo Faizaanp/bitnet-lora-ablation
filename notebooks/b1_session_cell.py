@@ -45,15 +45,27 @@ if lock_alive():
 touch_lock()
 
 def sh(cmd, timeout=14400):
-    """Run a shell command; return (rc, tail). 4h cap per step — an
-    interrupted training run resumes from its latest checkpoint on re-run."""
+    """Run a shell command, STREAMING output live (flush per line) so a
+    60-90 min training run shows loss lines and progress bars as they
+    happen instead of printing everything at completion. 4h cap per step —
+    an interrupted run resumes from its latest checkpoint on re-run."""
+    import threading
     print(f"\n$ {cmd}", flush=True)
-    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
-    tail = "\n".join((r.stdout or r.stderr or "").splitlines()[-15:])
-    print(f"  rc={r.returncode}", flush=True)
-    if tail:
-        print("  " + tail, flush=True)
-    return r.returncode, tail
+    proc = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+    lines = []
+    def _reader():
+        for line in proc.stdout:
+            print("  " + line.rstrip(), flush=True)
+            lines.append(line)
+    t = threading.Thread(target=_reader)
+    t.start()
+    t.join(timeout)
+    if proc.poll() is None:
+        proc.kill()
+        t.join()
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return proc.returncode, "".join(lines)
 
 def culog(line):
     os.makedirs(f"{WORK}/results", exist_ok=True)
@@ -69,8 +81,24 @@ if shutil_needed:
     rc, _ = sh(f"cd /content && unzip -q {ZIP} -d {REPO}")
     if rc != 0:
         sys.exit("[FATAL] repo extraction failed")
-sh("pip -q install -r requirements.txt")
+rc, _ = sh(f"cd {REPO} && pip -q install -r requirements.txt")   # cwd = REPO (E18)
+if rc != 0:
+    print("  [WARN] pip install failed — Colab preinstalls most deps; OK for "
+          "train_bitnet (B1), but train_qwen needs bitsandbytes and figures "
+          "need matplotlib. Re-check before B2 / Phase 2.")
 sh("pip -q uninstall -y torchao")
+
+# Heartbeat during long runs (E18): the lock must prove aliveness even while
+# a 60-90 min training command is in flight, or a second session's re-run
+# could launch the same label concurrently and corrupt its checkpoints.
+import threading
+_stop = {"v": False}
+def _heartbeat():
+    while not _stop["v"]:
+        try: touch_lock()
+        except Exception: pass
+        time.sleep(300)
+threading.Thread(target=_heartbeat, daemon=True).start()
 
 # ─── 2. Data guard (extract + prep only if Drive lacks it) ────────────────
 if not os.path.isfile(f"{WORK}/data/spider_train.jsonl"):
