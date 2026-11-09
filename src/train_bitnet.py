@@ -108,6 +108,17 @@ def load_model_and_tokenizer():
     print(f"\nLoading BitNet b1.58 2B4T...")
     print(f"  Model ID: {cfg.BITNET_MODEL_ID}")
 
+    # Loud, actionable failure (E18): without a visible GPU, accelerate maps
+    # every layer to cpu, and BitNet's native loader rejects device_maps
+    # containing cpu/disk — the error message says nothing about the GPU.
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "No CUDA GPU visible to this process. BitNet refuses cpu-mapped "
+            "device_maps. Fix: Runtime -> Change runtime type -> L4 GPU, then "
+            "re-run. (Findings-v2 E18.)"
+        )
+    print(f"  GPU: {torch.cuda.get_device_name(0)}")
+
     local_dir = snapshot_download(cfg.BITNET_MODEL_ID)
     # snapshot path ends with the resolved commit sha -> record it (E17 H3)
     model_revision = os.path.basename(os.path.normpath(local_dir))

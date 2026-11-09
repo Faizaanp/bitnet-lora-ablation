@@ -1,7 +1,7 @@
 # --- Local CPU test environment (also works on Colab GPU) ---
 torch>=2.4
-transformers>=4.51
-peft>=0.13
+transformers>=4.51,<5.22   # known-good for BitNet native load: 5.21.x (E18)
+peft>=0.13,<0.22           # known-good: 0.21.x (dispatcher probes torchao)
 datasets>=2.20
 accelerate>=0.34
 bitsandbytes>=0.44; platform_system != "Windows" or python_version >= "3.9"
