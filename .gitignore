@@ -40,3 +40,4 @@ Thumbs.db
 # supervisor runtime logs
 results/v2/supervisor.*
 
+results/v2/supervisor_status.md

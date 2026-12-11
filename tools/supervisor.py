@@ -234,9 +234,10 @@ def main():
     ap.add_argument("--retry", type=int, default=180, help="seconds between attempts")
     ap.add_argument("--poll", type=int, default=600, help="seconds between progress polls")
     ap.add_argument("--b1-only", action="store_true")
-    ap.add_argument("--accelerators", default="L4,G4",
-                    help="allocation order; both are Ada/BF16-native. GPU name is "
-                         "recorded in every metrics.json (environment.gpu_name)")
+    ap.add_argument("--accelerators", default="L4",
+                    help="allocation order (default L4 only: cheaper). Both L4 and "
+                         "G4 are Ada/BF16-native; the GPU name is recorded in every "
+                         "metrics.json environment.gpu_name")
     args = ap.parse_args()
     accels = [a.strip().upper() for a in args.accelerators.split(",") if a.strip()]
 
