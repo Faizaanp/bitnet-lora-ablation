@@ -75,8 +75,9 @@ def session_alive():
     return SESSION in r.stdout
 
 
-def try_allocate():
-    r = run([COLAB, "new", "-s", SESSION, "--gpu", "L4"], timeout=900)
+def try_allocate(accelerator="L4", timeout=240):
+    log(f"allocate attempt: {accelerator}")
+    r = run([COLAB, "new", "-s", SESSION, "--gpu", accelerator], timeout=timeout)
     out = (r.stdout or "") + (r.stderr or "")
     if r.returncode == 0 and "READY" in out:
         return True, out
@@ -148,23 +149,31 @@ def publish_status(text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--retry", type=int, default=300, help="seconds between L4 attempts")
+    ap.add_argument("--retry", type=int, default=180, help="seconds between attempts")
     ap.add_argument("--poll", type=int, default=600, help="seconds between progress polls")
     ap.add_argument("--b1-only", action="store_true")
+    ap.add_argument("--accelerators", default="L4,G4",
+                    help="allocation order; both are Ada/BF16-native. GPU name is "
+                         "recorded in every metrics.json (environment.gpu_name)")
     args = ap.parse_args()
+    accels = [a.strip().upper() for a in args.accelerators.split(",") if a.strip()]
 
-    log(f"supervisor start (retry {args.retry}s, poll {args.poll}s)")
+    log(f"supervisor start (retry {args.retry}s, poll {args.poll}s, "
+        f"accelerators {accels})")
     launched_b2 = False
+    accel_i = 0
     while True:
         if not session_alive():
-            ok, out = try_allocate()
+            accelerator = accels[accel_i % len(accels)]
+            ok, out = try_allocate(accelerator)
             if not ok:
                 cap = any(m in out for m in CAPACITY_MARKERS)
                 log(("capacity wait: " if cap else "allocate failed: ")
-                    + out.strip().replace("\n", " ")[-180:])
+                    + out.strip().replace("\n", " ")[-160:])
+                accel_i += 1          # rotate: L4 -> G4 -> L4 ...
                 time.sleep(args.retry)
                 continue
-            log("L4 allocated")
+            log(f"GPU allocated ({accelerator})")
             time.sleep(20)          # let sshd come up
             provision()
             ssh(f"mkdir -p /content/runs; cd /content/bitnet_v2 && setsid nohup "
