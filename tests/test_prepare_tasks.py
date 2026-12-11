@@ -1,0 +1,142 @@
+"""Tests for Phase-3 multi-task data prep (src/prepare_tasks.py).
+
+Covers the pure conversion and scoring logic — no dataset download, no GPU.
+These pin the two facts the transfer study depends on: the prompt skeleton is
+byte-compatible with the trainers' response template, and the metrics are
+exact (entity F1 on span+type, classification on normalised label equality).
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
+
+import prepare_tasks as pt
+
+
+class TestSpanConversion:
+    def test_bio_spans_merge(self):
+        ents = pt.spans_to_entities(
+            ["John", "Smith", "works", "at", "Google", "."],
+            ["B-PER", "I-PER", "O", "O", "B-ORG", "O"])
+        assert ents == [{"type": "PER", "text": "John Smith"},
+                       {"type": "ORG", "text": "Google"}]
+
+    def test_adjacent_same_type_b_restarts(self):
+        ents = pt.spans_to_entities(["A", "B"], ["B-PER", "B-PER"])
+        assert [e["text"] for e in ents] == ["A", "B"]
+
+    def test_i_without_b_opens_span(self):
+        ents = pt.spans_to_entities(["Paris"], ["I-LOC"])
+        assert ents == [{"type": "LOC", "text": "Paris"}]
+
+    def test_all_o_is_empty(self):
+        assert pt.spans_to_entities(["a", "b"], ["O", "O"]) == []
+
+
+class TestDetok:
+    def test_punctuation_attaches(self):
+        assert pt._tokens_to_text(["Hello", ",", "world", "."]) == "Hello, world."
+
+    def test_open_paren_attaches_forward(self):
+        assert pt._tokens_to_text(["(", "a", ")"]) == "(a)"
+
+
+class TestExtractionExample:
+    def test_prompt_ends_with_output_template(self):
+        ex = pt.format_extraction_example(["Paris", "is", "big"],
+                                          ["B-LOC", "O", "O"])
+        assert ex["prompt"].endswith(pt.RESPONSE_TEMPLATE)
+        assert ex["text"] == ex["prompt"] + ex["gold"]
+        # trainers receive this marker via --response_template (E25); the
+        # template must be findable inside text for completion-only masking
+        assert pt.RESPONSE_TEMPLATE in ex["text"]
+
+    def test_gold_is_valid_json(self):
+        ex = pt.format_extraction_example(["Paris"], ["B-LOC"])
+        assert json.loads(ex["gold"]) == {"entities": [{"type": "LOC", "text": "Paris"}]}
+
+
+class TestExtractionParsing:
+    def test_parses_code_fenced_json(self):
+        gen = 'Sure:\n```json\n{"entities": [{"type":"loc","text":"Paris"}]}\n```'
+        assert pt.parse_extraction_prediction(gen) == [
+            {"type": "LOC", "text": "Paris"}]
+
+    def test_invalid_returns_none(self):
+        assert pt.parse_extraction_prediction("no json here") is None
+        assert pt.parse_extraction_prediction("") is None
+
+    def test_drops_malformed_items(self):
+        gen = '{"entities": [{"type":"PER","text":"A"}, {"bad":1}]}'
+        assert pt.parse_extraction_prediction(gen) == [{"type": "PER", "text": "A"}]
+
+
+class TestEntityPRF:
+    def test_perfect(self):
+        g = [{"type": "PER", "text": "John Smith"}]
+        r = pt.entity_prf(g, g)
+        assert (r["precision"], r["recall"], r["f1"]) == (1.0, 1.0, 1.0)
+
+    def test_type_mismatch_is_not_a_match(self):
+        g = [{"type": "PER", "text": "X"}]
+        p = [{"type": "ORG", "text": "X"}]
+        r = pt.entity_prf(g, p)
+        assert r["tp"] == 0 and r["f1"] == 0.0
+
+    def test_partial_boundary_is_not_a_match(self):
+        g = [{"type": "PER", "text": "John Smith"}]
+        p = [{"type": "PER", "text": "John"}]
+        assert pt.entity_prf(g, p)["tp"] == 0
+
+    def test_none_prediction_scores_zero_without_crash(self):
+        r = pt.entity_prf([{"type": "PER", "text": "A"}], None)
+        assert r["f1"] == 0.0 and r["n_pred"] == 0
+
+    def test_whitespace_normalised(self):
+        g = [{"type": "PER", "text": "John  Smith"}]
+        p = [{"type": "PER", "text": "John Smith"}]
+        assert pt.entity_prf(g, p)["tp"] == 1
+
+
+class TestClassification:
+    LABELS = ["card_arrival", "card_not_working", "lost_or_stolen_card"]
+
+    def test_example_uses_response_template(self):
+        ex = pt.format_classification_example("my card is late",
+                                              "card_arrival", self.LABELS)
+        assert ex["prompt"].endswith(pt.RESPONSE_TEMPLATE)
+        assert all(l in ex["prompt"] for l in self.LABELS)
+
+    def test_parse_exact_label(self):
+        assert pt.parse_classification_prediction(
+            "card_not_working", self.LABELS) == "card_not_working"
+
+    def test_parse_prefers_longest_match(self):
+        # "card_not_working" contains no longer label; ensure specificity
+        assert pt.parse_classification_prediction(
+            "The answer is card_not_working.", self.LABELS) == "card_not_working"
+
+    def test_unparseable_returns_none(self):
+        assert pt.parse_classification_prediction("???", self.LABELS) is None
+
+    def test_accuracy(self):
+        r = pt.classification_accuracy([("a b", "a_b"), ("c", "d"), ("e", None)])
+        assert r["correct"] == 1 and r["total"] == 3
+        assert abs(r["accuracy"] - 0.3333) < 1e-3
+
+
+class TestTrainerTemplateParam:
+    """E25: Phase-3 tasks must be trainable with their own marker."""
+
+    def test_trainers_expose_response_template_flag(self):
+        src = (REPO / "src" / "train_bitnet.py").read_text()
+        assert "--response_template" in src
+        assert "response_template = getattr(args" in src
+
+    def test_spider_marker_is_the_default(self):
+        import config as cfg
+        assert cfg.RESPONSE_TEMPLATE == "\n### SQL:\n"
+        assert pt.RESPONSE_TEMPLATE != cfg.RESPONSE_TEMPLATE

@@ -226,6 +226,11 @@ def train(args):
     # Effective alpha (derived) — resolved before any artifact is written
     alpha = args.alpha if args.alpha else args.rank * cfg.DEFAULT_ALPHA_MULTIPLIER
 
+    # Response template for completion-only masking (E25): Phase-3 tasks
+    # use '### Output:' instead of Spider's '### SQL:'. Same code path.
+    response_template = getattr(args, "response_template", None) or cfg.RESPONSE_TEMPLATE
+
+
     # Load model, tokenizer, and HF snapshot revision (E17 H3: pin + record)
     model, tokenizer, model_revision = load_model_and_tokenizer()
 
@@ -281,7 +286,7 @@ def train(args):
     # so the standalone template no longer matches -> every row fully masked
     # -> loss 0 / grad_norm 0 and a wasted run. Fail in seconds, not 74 min.
     match_rate = verify_template_matches(
-        tokenizer, cfg.RESPONSE_TEMPLATE, train_dataset["text"][:50]
+        tokenizer, response_template, train_dataset["text"][:50]
     )
     print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
@@ -293,7 +298,7 @@ def train(args):
                         max_length=args.max_seq_length, padding=False,
                         return_offsets_mapping=True)
         enc["completion_start"] = completion_start_indices(
-            enc.pop("offset_mapping"), examples["text"], cfg.RESPONSE_TEMPLATE
+            enc.pop("offset_mapping"), examples["text"], response_template
         )
         return enc
 
@@ -580,6 +585,10 @@ def main():
                         help=f"Max sequence length (default: {cfg.DEFAULT_MAX_SEQ_LENGTH})")
     parser.add_argument("--num_epochs", type=int, default=cfg.DEFAULT_NUM_EPOCHS,
                         help=f"Number of training epochs (default: {cfg.DEFAULT_NUM_EPOCHS})")
+    parser.add_argument("--response_template", type=str, default=None,
+                        help="Completion marker (default: cfg.RESPONSE_TEMPLATE, "
+                             "i.e. Spider's '### SQL:'). Phase-3 tasks pass "
+                             "'### Output:'.")
     parser.add_argument("--seed", type=int, default=cfg.DEFAULT_SEED,
                         help=f"Random seed (default: {cfg.DEFAULT_SEED})")
 

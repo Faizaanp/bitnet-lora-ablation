@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Phase-3 (Contribution B): multi-task transfer data preparation.
+
+Spec §9.2: test whether the ternary LoRA recipe (rank 4 / attention-only /
+lr 1e-4) is a *ternary-model property* or a *Text-to-SQL artifact*.
+
+Tasks
+  extraction      CoNLL-2003 NER rendered as JSON generation:
+                  sentence -> {"entities":[{"type":T,"text":S}, ...]}
+                  metric: entity-level precision/recall/F1 (exact span+type)
+  classification  Banking77 intent classification:
+                  query -> exact label string (all 77 labels in the prompt)
+                  metric: accuracy (exact match after normalisation)
+
+The prompt skeleton mirrors Spider's discipline (task / schema / input /
+output) so the same completion-only masking applies unchanged.
+
+Design notes
+  * The pure conversion + scoring functions take plain Python data, so they
+    are unit-testable offline (no dataset download, no GPU).
+  * Loaders try HuggingFace first and fail with an actionable message; the
+    spec's fallbacks (MIT-Restaurant slot filling, TREC-50/AG-News) plug in at
+    the same interface.
+  * Dataset sizes are printed and recorded at build time, never assumed
+    (spec §9.2 requires the data audit to correct the table).
+"""
+import argparse
+import json
+import os
+import re
+
+TASK_TEMPLATE = (
+    "### Task: {task}\n\n"
+    "### Schema:\n{schema}\n\n"
+    "### Input:\n{input}\n\n"
+    "### Output:\n"
+)
+RESPONSE_TEMPLATE = "\n### Output:\n"
+
+EXT_TASK = ("Extract named entities from the sentence. Return JSON with an "
+            "\"entities\" list; each item has \"type\" and \"text\". "
+            "Entity types: PER, ORG, LOC, MISC.")
+EXT_SCHEMA = ('{"entities": [{"type": "PER|ORG|LOC|MISC", "text": "<exact surface string>"}]}')
+CLS_TASK = "Classify the customer query into exactly one of the intents below."
+OUTPUT_TEMPLATE = "### Output:\n"
+
+# ---------------------------------------------------------------------------
+# Extraction (CoNLL-2003 -> JSON)
+# ---------------------------------------------------------------------------
+
+def _tokens_to_text(tokens):
+    """Detokenise (CoNLL tokens are pre-split)."""
+    out = ""
+    for tok in tokens:
+        if not out:
+            out = tok
+        elif tok in ".,;:!?)]}'\"%":
+            out += tok
+        elif out.endswith(("(", "/", "[", "{", "'", '"')):
+            out += tok
+        else:
+            out += " " + tok
+    return out
+
+
+def spans_to_entities(tokens, tags):
+    """Convert BIO tags to [{"type","text"}] spans (pure).
+
+    CoNLL-2003 tags look like B-PER / I-PER / O (and the legacy I-<TYPE>
+    continuation form). Adjacent same-type spans are merged; a B- tag always
+    starts a new entity.
+    """
+    ents, cur, cur_type = [], [], None
+    for tok, tag in zip(tokens, tags):
+        if isinstance(tag, int):          # HF integer class ids
+            continue
+        if tag == "O" or tag == "":
+            if cur:
+                ents.append({"type": cur_type, "text": _tokens_to_text(cur)})
+            cur, cur_type = [], None
+            continue
+        prefix, _, etype = tag.partition("-")
+        if prefix == "B":
+            if cur:
+                ents.append({"type": cur_type, "text": _tokens_to_text(cur)})
+            cur, cur_type = [tok], etype
+        else:                              # I- (or bare type)
+            if cur and etype == cur_type:
+                cur.append(tok)
+            else:                          # I- opening without B-
+                if cur:
+                    ents.append({"type": cur_type, "text": _tokens_to_text(cur)})
+                cur, cur_type = [tok], etype
+    if cur:
+        ents.append({"type": cur_type, "text": _tokens_to_text(cur)})
+    return ents
+
+
+def format_extraction_example(tokens, tags):
+    """Return the dict the trainers consume: prompt/text/gold."""
+    text = _tokens_to_text(tokens)
+    gold = json.dumps({"entities": spans_to_entities(tokens, tags)},
+                      ensure_ascii=False, sort_keys=True)
+    prompt = TASK_TEMPLATE.format(task=EXT_TASK, schema=EXT_SCHEMA, input=text)
+    return {"prompt": prompt, "text": prompt + gold,
+            "gold": gold, "input_text": text, "task": "extraction"}
+
+
+_JSON_OBJ = re.compile(r"\{.*\}", re.S)
+
+
+def parse_extraction_prediction(generated: str):
+    """Parse a model's JSON answer -> list of entities, or None if invalid."""
+    if not generated:
+        return None
+    m = _JSON_OBJ.search(generated)
+    if not m:
+        return None
+    try:
+        obj = json.loads(m.group(0))
+    except Exception:  # noqa: BLE001
+        return None
+    ents = obj.get("entities") if isinstance(obj, dict) else None
+    if not isinstance(ents, list):
+        return None
+    out = []
+    for e in ents:
+        if isinstance(e, dict) and "type" in e and "text" in e:
+            out.append({"type": str(e["type"]).strip().upper(),
+                        "text": str(e["text"]).strip()})
+    return out
+
+
+def _norm_ent(e):
+    return (e["type"].upper(), " ".join(e["text"].split()))
+
+
+def entity_prf(gold, pred):
+    """Entity-level precision/recall/F1 with exact span+type matching."""
+    g = {_norm_ent(e) for e in gold}
+    p = {_norm_ent(e) for e in pred} if pred is not None else set()
+    tp = len(g & p)
+    precision = tp / len(p) if p else 0.0
+    recall = tp / len(g) if g else 0.0
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    return {"tp": tp, "n_gold": len(g), "n_pred": len(p),
+            "precision": round(precision, 4), "recall": round(recall, 4),
+            "f1": round(f1, 4)}
+
+
+# ---------------------------------------------------------------------------
+# Classification (Banking77)
+# ---------------------------------------------------------------------------
+
+def format_classification_example(query, label, labels):
+    """Query -> exact label string; all labels enumerated in the schema."""
+    schema = "One of: " + ", ".join(labels)
+    prompt = TASK_TEMPLATE.format(task=CLS_TASK, schema=schema, input=query)
+    return {"prompt": prompt, "text": prompt + label,
+            "gold": label, "input_text": query, "task": "classification"}
+
+
+def normalize_label(s):
+    return re.sub(r"[\s_]+", " ", str(s).strip().lower())
+
+
+def parse_classification_prediction(generated: str, labels):
+    """Match the first label that appears in the output (normalised)."""
+    if not generated:
+        return None
+    gen = normalize_label(generated.split("\n")[0])
+    best = None
+    for lab in labels:
+        nl = normalize_label(lab)
+        if nl and nl in gen:
+            if best is None or len(nl) > len(normalize_label(best)):
+                best = lab
+    return best
+
+
+def classification_accuracy(pairs):
+    """pairs: [(gold, pred)] -> accuracy dict."""
+    ok = sum(1 for g, p in pairs if p is not None and normalize_label(g) == normalize_label(p))
+    return {"correct": ok, "total": len(pairs),
+            "accuracy": round(ok / len(pairs), 4) if pairs else 0.0}
+
+
+# ---------------------------------------------------------------------------
+# Dataset loaders (network; called only by the CLI)
+# ---------------------------------------------------------------------------
+
+def load_conll2003():
+    from datasets import load_dataset
+    try:
+        ds = load_dataset("conll2003", trust_remote_code=True)
+    except Exception as exc:  # noqa: BLE001
+        raise SystemExit(
+            "conll2003 unavailable via datasets: "
+            f"{type(exc).__name__}: {exc}\n"
+            "Fallback per spec §9.2: MIT-Restaurant slot filling, or supply a "
+            "JSONL with {'tokens': [...], 'tags': [...]} via --extraction_jsonl."
+        )
+    return ds
+
+
+def load_banking77():
+    from datasets import load_dataset
+    try:
+        return load_dataset("PolyAI/banking77")
+    except Exception as exc:  # noqa: BLE001
+        raise SystemExit(
+            f"banking77 unavailable: {type(exc).__name__}: {exc}\n"
+            "Fallback per spec §9.2: TREC-50 or AG-News via --classification_jsonl."
+        )
+
+
+def write_jsonl(rows, path):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Build Phase-3 multi-task data")
+    ap.add_argument("--output_dir", default="/content/data")
+    ap.add_argument("--max_train", type=int, default=5000)
+    ap.add_argument("--max_test", type=int, default=1000)
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+
+    import random
+    rng = random.Random(args.seed)
+    audit = {}
+
+    # --- extraction ---
+    ds = load_conll2003()
+    labels = ds["train"].features["ner_tags"].feature.names
+    def to_rows(split, n):
+        idx = list(range(len(ds[split])))
+        rng.shuffle(idx)
+        rows, skipped = [], 0
+        for i in idx[:n]:
+            ex = ds[split][i]
+            tags = [labels[t] if isinstance(t, int) else t for t in ex["ner_tags"]]
+            if all(t == "O" for t in tags):
+                skipped += 1
+                continue
+            rows.append(format_extraction_example(ex["tokens"], tags))
+        return rows, skipped
+    tr, sk_tr = to_rows("train", args.max_train)
+    te, sk_te = to_rows("test", args.max_test)
+    write_jsonl(tr, os.path.join(args.output_dir, "extraction_train.jsonl"))
+    write_jsonl(te, os.path.join(args.output_dir, "extraction_test.jsonl"))
+    audit["extraction"] = {"train": len(tr), "test": len(te),
+                           "all_O_skipped": [sk_tr, sk_te],
+                           "entity_types": sorted({e["type"] for r in tr
+                                                   for e in json.loads(r["gold"])["entities"]})}
+
+    # --- classification ---
+    b = load_banking77()
+    cats = b["train"].features["label"].names
+    def cls_rows(split, n):
+        idx = list(range(len(b[split])))[:n]
+        return [format_classification_example(b[split][i]["text"],
+                                              cats[b[split][i]["label"]], cats)
+                for i in idx]
+    ctr, cte = cls_rows("train", args.max_train), cls_rows("test", args.max_test)
+    write_jsonl(ctr, os.path.join(args.output_dir, "classification_train.jsonl"))
+    write_jsonl(cte, os.path.join(args.output_dir, "classification_test.jsonl"))
+    audit["classification"] = {"train": len(ctr), "test": len(cte),
+                               "n_labels": len(cats)}
+
+    with open(os.path.join(args.output_dir, "tasks_audit.json"), "w") as f:
+        json.dump(audit, f, indent=2)
+    print(json.dumps(audit, indent=2))
+
+
+if __name__ == "__main__":
+    main()

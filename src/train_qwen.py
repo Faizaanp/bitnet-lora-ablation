@@ -165,6 +165,11 @@ def train(args):
 
     alpha = args.alpha if args.alpha else args.rank * cfg.DEFAULT_ALPHA_MULTIPLIER
 
+    # Response template for completion-only masking (E25): Phase-3 tasks
+    # use '### Output:' instead of Spider's '### SQL:'. Same code path.
+    response_template = getattr(args, "response_template", None) or cfg.RESPONSE_TEMPLATE
+
+
     model, tokenizer, model_revision = load_model_and_tokenizer()
     train_dataset, val_dataset = load_data(args.data_dir)
 
@@ -218,7 +223,7 @@ def train(args):
 
     # Pre-training fast-fail (findings-v2 E15): see train_bitnet.py for rationale.
     match_rate = verify_template_matches(
-        tokenizer, cfg.RESPONSE_TEMPLATE, train_dataset["text"][:50]
+        tokenizer, response_template, train_dataset["text"][:50]
     )
     print(f"  Response-template match rate on 50 train samples: {match_rate:.0%}")
 
@@ -229,7 +234,7 @@ def train(args):
                         max_length=args.max_seq_length, padding=False,
                         return_offsets_mapping=True)
         enc["completion_start"] = completion_start_indices(
-            enc.pop("offset_mapping"), examples["text"], cfg.RESPONSE_TEMPLATE
+            enc.pop("offset_mapping"), examples["text"], response_template
         )
         return enc
 
@@ -418,6 +423,10 @@ def main():
     parser.add_argument("--gradient_accumulation", type=int, default=cfg.QWEN_GRAD_ACCUM)
     parser.add_argument("--max_seq_length", type=int, default=cfg.DEFAULT_MAX_SEQ_LENGTH)
     parser.add_argument("--num_epochs", type=int, default=cfg.DEFAULT_NUM_EPOCHS)
+    parser.add_argument("--response_template", type=str, default=None,
+                        help="Completion marker (default: cfg.RESPONSE_TEMPLATE, "
+                             "i.e. Spider's '### SQL:'). Phase-3 tasks pass "
+                             "'### Output:'.")
     parser.add_argument("--seed", type=int, default=cfg.DEFAULT_SEED)
     parser.add_argument("--resume", action="store_true",
                         help="resume from the latest Trainer checkpoint in output_dir")
