@@ -110,6 +110,23 @@ dev-eval-lossless, NOT data-lossless.
 
 ## 5. Results So Far (append as they land)
 
+### First v2 training result — 2026-12-11 19:38
+
+`bitnet_r4_all_lr1e4`, seed 42, epoch 1 (step 700 of 2100), **locked 100-example
+val sample: EX = 32.0%** (EM pending; 0 timeouts, 0 db-missing, 100/100 scored,
+eval wall time 986 s ≈ 9.9 s/example). Record committed verbatim at
+`results/v2/b1_r4all_seed42_eval_history.json`.
+
+- **This is selection evidence, not a paper number** (n=100, single seed).
+- It already exceeds v1's *final* 29.0% for the same configuration, but the two
+  are not comparable (v1: T4, its own val subset, different decode protocol).
+- Three previously untested audit fixes are now proven in production:
+  live db-map resolution (`db_missing: 0`, E17 B5), HF revision recorded
+  (`model_revision: 276681394656…`, E17 H3), sample provenance embedded in the
+  metric (E17 M4).
+- Measured cost: **16.4 min per epoch-eval**, so a run ≈ 3.5 h train +
+  3 × 16.4 min ≈ **4.3 h** — the earlier 4.5 h estimate holds.
+
 - **Base BitNet b1.58 zero-shot** (first-5 val smoke): EX 20%, EM 0% — smoke
   only, not a paper number.
 - **B1 run 1 (`bitnet_r4_all_lr1e4`, seed 42, 2026-12-11)** — in flight:
