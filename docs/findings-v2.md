@@ -110,20 +110,34 @@ dev-eval-lossless, NOT data-lossless.
 
 ## 5. Results So Far (append as they land)
 
-### Selection-sample trajectory — updated 2026-12-11 21:20
+### B1 run 1 COMPLETE — 2026-12-11 23:04
 
-`bitnet_r4_all_lr1e4`, seed 42, locked 100-example val sample (n=100):
+`bitnet_r4_all_lr1e4` (rank 4, all modules, lr 1e-4, seed 42) finished all three
+epochs. Full record: `results/v2/run_bitnet_r4_all_lr1e4.json`.
 
-| epoch | step | val EX | eval time | timeouts | db-missing |
-|---|---|---|---|---|---|
-| 1 | 700 | 32.0% | 986 s | 0 | 0 |
-| 2 | 1400 | **40.0%** | 940 s | 0 | 0 |
-| 3 | 2100 | pending | — | — | — |
+| epoch | step | val EX (n=100) | eval time |
+|---|---|---|---|
+| 1 | 700 | 32.0% | 986 s |
+| **2** | 1400 | **40.0%** ← best | 940 s |
+| 3 | 2100 | 37.0% | 1105 s |
 
-Monotone so far (+8 points). Both epoch checkpoints (`checkpoint_epoch1`,
-`checkpoint_epoch2`) are on disk, so the spec §5.2 best-epoch selection has
-real candidates rather than a single point. Still **selection evidence, not a
-paper number** (n=100, one seed).
+- **Best epoch ≠ final epoch**: epoch 2 beats epoch 3 by 3.0 points. Selecting
+  `final/` (v1's implicit behaviour) would have discarded the better adapter.
+  This is direct, measured justification for the spec §5.2 best-epoch protocol,
+  and `b2_pipeline.model_ckpt_dir` already implements it.
+- Training: final train loss 0.419, final val loss 0.313; **wall time 4.99 h**
+  including the three EX evaluations and the 1400-example val-loss pass.
+- Adapter: 5.41 M trainable / 2.42 B (0.2236%), **20.68 MB** (adapter-only —
+  the E17 H2 fix; the old metric would have reported ~35 MB by counting the
+  tokenizer).
+- Peak GPU memory 14.25 GB of 24 GB.
+- **0 timeouts, 0 unresolved db paths in all three evals** (E17 B5 live).
+- Provenance captured in the artifact: model revision, sample seed/size,
+  train-JSONL SHA-256, manifest SHA-256 (E17 H3/M4/M6 live).
+- Run 2 (`bitnet_r8_all_lr1e4`, rank 8) started automatically — the B1→run-2
+  advance worked on the first real occasion.
+
+Cost calibration (measured): **~5.0 h per run** ⇒ B1 ≈ 45 h ≈ 123 CU of 424.
 
 ### First v2 training result — 2026-12-11 19:38
 
