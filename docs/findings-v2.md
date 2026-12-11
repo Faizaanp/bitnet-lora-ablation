@@ -110,6 +110,21 @@ dev-eval-lossless, NOT data-lossless.
 
 ## 5. Results So Far (append as they land)
 
+### Selection-sample trajectory — updated 2026-12-11 21:20
+
+`bitnet_r4_all_lr1e4`, seed 42, locked 100-example val sample (n=100):
+
+| epoch | step | val EX | eval time | timeouts | db-missing |
+|---|---|---|---|---|---|
+| 1 | 700 | 32.0% | 986 s | 0 | 0 |
+| 2 | 1400 | **40.0%** | 940 s | 0 | 0 |
+| 3 | 2100 | pending | — | — | — |
+
+Monotone so far (+8 points). Both epoch checkpoints (`checkpoint_epoch1`,
+`checkpoint_epoch2`) are on disk, so the spec §5.2 best-epoch selection has
+real candidates rather than a single point. Still **selection evidence, not a
+paper number** (n=100, one seed).
+
 ### First v2 training result — 2026-12-11 19:38
 
 `bitnet_r4_all_lr1e4`, seed 42, epoch 1 (step 700 of 2100), **locked 100-example
