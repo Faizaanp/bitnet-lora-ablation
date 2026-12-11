@@ -58,6 +58,23 @@ def write_status(status):
         json.dump(status, f, indent=2)
 
 
+def pending_configs(sweep, runs_root):
+    """Configs still needing work, in sweep order (E26).
+
+    A config is finished iff its run dir has metrics.json (written by the
+    trainer only after a successful run). This is the exact predicate that
+    must make the runner advance from config 1 to config 2 the moment run 1
+    writes its metrics, and is unit-tested rather than assumed.
+    """
+    out = []
+    for label, cfg in sweep:
+        d = os.path.join(runs_root, label)
+        if os.path.isfile(os.path.join(d, "metrics.json")):
+            continue
+        out.append((label, cfg, latest_numeric_ckpt(d)))
+    return out
+
+
 def main():
     os.makedirs(RUNS, exist_ok=True)
     status = {}
