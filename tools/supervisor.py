@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Unattended supervisor: wait for L4 capacity, then run the whole study.
+
+Loop:
+  1. Try `colab new -s bitnet --gpu L4` every `--retry` seconds until it
+     succeeds (503 / "allocation refused" = capacity, not an error).
+  2. Push the repo + helper scripts + Kaggle creds, run `setup_runtime.sh`
+     (idempotent: repo, Spider 166 DBs, prepared splits).
+  3. Launch `b1_local_runner.py` detached (setsid + nohup), poll the session
+     every `--poll` seconds.
+  4. If the session vanishes (reclaim), go to step 1: a fresh runtime is
+     rebuilt and the runner resumes from the latest checkpoint-N.
+  5. When all 9 B1 runs have metrics.json, launch `b2_pipeline.py` (stages
+     A-F) the same way.
+  6. Mirror json/log artifacts locally every cycle, and publish a compact
+     status blob to temp.sh so progress is readable from anywhere.
+
+Usage (local):
+    python tools/supervisor.py                # run until B1+B2 done
+    python tools/supervisor.py --b1-only      # stop after the 9 runs
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+COLAB = r"C:\Python313\Scripts\colab.exe"
+SESSION = "bitnet"
+REPO = Path(__file__).resolve().parents[1]
+LOCAL_RUNS = REPO / "results" / "v2" / "colab_runs"
+STATUS_FILE = REPO / "results" / "v2" / "supervisor_status.md"
+KAGGLE = Path(os.path.expanduser("~/.kaggle/kaggle.json"))
+
+CAPACITY_MARKERS = ("503", "capacity", "Allocation refused", "precondition failed")
+
+
+def run(args, timeout=900, check=False):
+    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"{args[:3]} rc={r.returncode}: {(r.stderr or r.stdout)[:300]}")
+    return r
+
+
+def log(msg):
+    line = f"[{dt.datetime.now().strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    with open(STATUS_FILE.parent / "supervisor.log", "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def ssh(cmd, force=True, timeout=900):
+    args = [COLAB, "ssh", "-s", SESSION]
+    if force:
+        args.append("--force")
+    args += ["--", cmd]
+    return run(args, timeout=timeout)
+
+
+def scp(local, remote):
+    return run(["scp",
+                "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=NUL",
+                str(local), f"root@colab:{remote}"], timeout=1800)
+
+
+def session_alive():
+    r = run([COLAB, "sessions"], timeout=120)
+    return SESSION in r.stdout
+
+
+def try_allocate():
+    r = run([COLAB, "new", "-s", SESSION, "--gpu", "L4"], timeout=900)
+    out = (r.stdout or "") + (r.stderr or "")
+    if r.returncode == 0 and "READY" in out:
+        return True, out
+    return False, out
+
+
+def provision():
+    """Push everything and run the idempotent setup script."""
+    zip_path = REPO / "conferencepaper.zip"
+    for local, remote in [
+        (zip_path, "/content/conferencepaper.zip"),
+        (REPO / "tools" / "setup_runtime.sh", "/content/setup_runtime.sh"),
+        (KAGGLE, "/content/kaggle.json"),
+    ]:
+        if local.exists():
+            scp(local, remote)
+    r = ssh("bash /content/setup_runtime.sh 2>&1 | tail -6", timeout=1800)
+    tail = (r.stdout or r.stderr or "").strip().splitlines()[-4:]
+    log("provision: " + " | ".join(tail))
+
+
+def remote_state():
+    """(n_done, n_partial, latest_loss, b2_done) from the runtime."""
+    cmd = (
+        "echo DONE=$(ls -d /content/runs/bitnet_* 2>/dev/null | "
+        "while read d; do [ -f $d/metrics.json ] && echo x; done | wc -l); "
+        "echo PART=$(ls -d /content/runs/bitnet_* 2>/dev/null | wc -l); "
+        "echo LOSS=$(grep -a loss /content/runs/b1_batch.log 2>/dev/null | tail -1); "
+        "echo B2=$(ls /content/results/b2 2>/dev/null | wc -l)"
+    )
+    r = ssh(cmd, timeout=300)
+    out = (r.stdout or "") + (r.stderr or "")
+    g = lambda k: (re.search(rf"{k}=([^\n]+)", out) or [None, ""])[1].strip()
+    try:
+        done, part = int(g("DONE") or 0), int(g("PART") or 0)
+    except ValueError:
+        done, part = 0, 0
+    return done, part, g("LOSS"), g("B2")
+
+
+def mirror_artifacts(tag):
+    """Copy json/log artifacts from the runtime to the local repo."""
+    dest = LOCAL_RUNS / tag
+    dest.mkdir(parents=True, exist_ok=True)
+    ssh("bash /content/remote_snapshot.sh >/dev/null 2>&1 || true", timeout=600)
+    r = run(["scp",
+             "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
+             "-o", "StrictHostKeyChecking=no",
+             "-o", "UserKnownHostsFile=NUL",
+             "root@colab:/tmp/snap.tgz", str(dest / "snap.tgz")], timeout=900)
+    if r.returncode == 0 and (dest / "snap.tgz").exists():
+        import tarfile
+        with tarfile.open(dest / "snap.tgz") as t:
+            t.extractall(dest)
+        (dest / "snap.tgz").unlink(missing_ok=True)
+        n = sum(1 for _ in dest.rglob("*.json"))
+        log(f"mirror {tag}: {n} json files")
+
+
+def publish_status(text):
+    STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATUS_FILE.write_text(text, encoding="utf-8")
+    # temp.sh is the one upload endpoint verified reachable from this machine
+    r = run(["curl.exe", "-s", "-F", f"file=@{STATUS_FILE}", "https://temp.sh/upload"],
+            timeout=120)
+    url = (r.stdout or "").strip().splitlines()[-1:] or [""]
+    return url[0] if url and url[0].startswith("http") else "(upload failed)"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--retry", type=int, default=300, help="seconds between L4 attempts")
+    ap.add_argument("--poll", type=int, default=600, help="seconds between progress polls")
+    ap.add_argument("--b1-only", action="store_true")
+    args = ap.parse_args()
+
+    log(f"supervisor start (retry {args.retry}s, poll {args.poll}s)")
+    launched_b2 = False
+    while True:
+        if not session_alive():
+            ok, out = try_allocate()
+            if not ok:
+                cap = any(m in out for m in CAPACITY_MARKERS)
+                log(("capacity wait: " if cap else "allocate failed: ")
+                    + out.strip().replace("\n", " ")[-180:])
+                time.sleep(args.retry)
+                continue
+            log("L4 allocated")
+            time.sleep(20)          # let sshd come up
+            provision()
+            ssh(f"mkdir -p /content/runs; cd /content/bitnet_v2 && setsid nohup "
+                f"python -u notebooks/b1_local_runner.py </dev/null "
+                f"> /content/runs/b1_batch.log 2>&1 & sleep 2; echo LAUNCHED")
+            log("B1 runner launched")
+
+        done, part, loss, b2 = remote_state()
+        tag = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+        try:
+            mirror_artifacts(tag)
+        except Exception as exc:  # noqa: BLE001
+            log(f"mirror failed: {exc}")
+
+        status = (f"# BitNet v2 supervisor status\n\n"
+                  f"updated: {dt.datetime.now().isoformat(timespec='seconds')}\n"
+                  f"B1 complete: {done}/9 (dirs: {part})\n"
+                  f"latest loss: {loss or 'n/a'}\n"
+                  f"b2 artifacts: {b2}\n")
+        url = publish_status(status)
+        log(f"progress {done}/9 | {loss} | status: {url}")
+
+        if done >= 9 and not launched_b2:
+            if args.b1_only:
+                log("B1 complete (--b1-only) — stopping")
+                return 0
+            ssh("cd /content/bitnet_v2 && setsid nohup python -u "
+                "notebooks/b2_pipeline.py --stage all </dev/null "
+                "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
+            launched_b2 = True
+            log("B2 pipeline launched")
+
+        if launched_b2 and b2 and int(b2) > 0:
+            r = ssh("ls /content/results/b2/seed_aggregate.json "
+                    "/content/results/b2/stats_pair_best_qwen.json 2>/dev/null | wc -l")
+            if (r.stdout or "").strip().strip("0"):
+                log("B2 statistics present — supervisor done")
+                mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
+                return 0
+
+        time.sleep(args.poll)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
