@@ -220,7 +220,7 @@ def remote_state():
 def runner_alive():
     """True if the detached B1 runner process exists on the runtime."""
     try:
-        r = ssh("pgrep -f b1_local_runner >/dev/null && echo YES || echo NO",
+        r = ssh("pgrep -f \"[b]1_local_runner\" >/dev/null && echo YES || echo NO",
                 timeout=180)
         return "YES" in ((r.stdout or "") + (r.stderr or ""))
     except Exception:  # noqa: BLE001
