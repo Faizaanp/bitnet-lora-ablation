@@ -11,10 +11,34 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 - **ISCMI 2026 review (reject)** surfaced five methodological weaknesses:
   mismatched evaluation subsets, inefficient eager-mode setup, no optimized
   kernels (bitnet.cpp), incomplete training details, single-seed results
-  without variance analysis.
-- **v2 (this repo, in progress)**: a deployment-aware extension study that
-  fixes all five concerns and adds new contributions. See
-  `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`.
+  without variance analysis. Those five items drive the v2 design.
+- **v2 (this repo, in progress)**: a deployment-aware extension that fixes all
+  five concerns and adds new contributions. **Status: code complete and
+  test-verified (74 tests); training execution not yet run** — no v2 accuracy
+  numbers exist yet. See
+  `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md` and the
+  running log `docs/findings-v2.md`.
+
+## Current status & how to resume
+
+| Component | State |
+|---|---|
+| Data pipeline (5600 train / 1400 val / 1034 dev, locked 100-sample) | verified on the Kaggle Spider mirror (166 SQLite DBs) |
+| Training stack (offset-mapping completion masking, seeding, 100-step checkpoints, `--resume`) | 74 tests passing |
+| B1 sweep runner (9 configs, idempotent, auto-chain) | `notebooks/b1_local_runner.py` |
+| B2/B3 pipeline (selection → finalists → full-dev → stats) | `notebooks/b2_pipeline.py` |
+| Colab ops (setup, Drive mirror, snapshot sync) | `tools/setup_runtime.sh`, `tools/mirror_to_drive.sh`, `tools/sync_colab.py` |
+| v2 results | **none yet** (execution pending GPU availability) |
+
+Resume (needs one L4 runtime alive for ~4.5 h per config):
+
+```bash
+# on the runtime
+bash /content/setup_runtime.sh          # repo + Spider + prepared splits (~4 min)
+cd /content/bitnet_v2
+python -u notebooks/b1_local_runner.py   # 9 configs, resumable
+python -u notebooks/b2_pipeline.py       # selection -> finalists -> stats
+```
 
 ## Repository layout
 
