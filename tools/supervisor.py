@@ -65,7 +65,7 @@ def ssh(cmd, force=True, timeout=900, retries=3):
         args += ["--", cmd]
         try:
             r = run(args, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 — timeout/connection drop
+        except Exception as exc:  # noqa: BLE001 â€” timeout/connection drop
             last = r if False else None
             log(f"ssh attempt {attempt + 1} failed: {type(exc).__name__}")
             time.sleep(10)
@@ -117,6 +117,15 @@ def provision():
     log("provision: " + " | ".join(tail))
 
 
+def _safe_extract(tar, dest):
+    """Extract with the data filter where available (Python >=3.12); the
+    filter becomes mandatory-by-default in 3.14."""
+    try:
+        tar.extractall(dest, filter="data")
+    except TypeError:            # Python 3.11
+        tar.extractall(dest)
+
+
 def mirror_weights():
     """Pull the newest checkpoint-N per run to local disk (resume insurance)."""
     r = ssh("bash /content/remote_weights.sh", timeout=900)
@@ -142,7 +151,7 @@ def mirror_weights():
         if rr.returncode == 0 and tgz.exists():
             import tarfile
             with tarfile.open(tgz) as t:
-                t.extractall(dest)
+                _safe_extract(t, dest)
             tgz.unlink(missing_ok=True)
             # keep only the newest locally
             for old in dest.iterdir():
@@ -231,7 +240,7 @@ def mirror_artifacts(tag):
     if r.returncode == 0 and (dest / "snap.tgz").exists():
         import tarfile
         with tarfile.open(dest / "snap.tgz") as t:
-            t.extractall(dest)
+            _safe_extract(t, dest)
         (dest / "snap.tgz").unlink(missing_ok=True)
         n = sum(1 for _ in dest.rglob("*.json"))
         log(f"mirror {tag}: {n} json files")
@@ -287,7 +296,7 @@ def main():
                 # session survived but the runner may have died (OOM, crash)
                 done_now, _, _, _ = remote_state()
                 if done_now < 9 and not launched_b2 and not runner_alive():
-                    log("session alive but B1 runner is gone — relaunching")
+                    log("session alive but B1 runner is gone â€” relaunching")
                     ssh(f"cd /content/bitnet_v2 && setsid nohup python -u "
                         f"notebooks/b1_local_runner.py </dev/null "
                         f">> /content/runs/b1_batch.log 2>&1 & sleep 2; echo RELAUNCHED")
@@ -313,7 +322,7 @@ def main():
 
             if done >= 9 and not launched_b2:
                 if args.b1_only:
-                    log("B1 complete (--b1-only) — stopping")
+                    log("B1 complete (--b1-only) â€” stopping")
                     return 0
                 ssh("cd /content/bitnet_v2 && setsid nohup python -u "
                     "notebooks/b2_pipeline.py --stage all </dev/null "
@@ -325,10 +334,10 @@ def main():
                 r = ssh("ls /content/results/b2/seed_aggregate.json "
                         "/content/results/b2/stats_pair_best_qwen.json 2>/dev/null | wc -l")
                 if (r.stdout or "").strip().strip("0"):
-                    log("B2 statistics present — supervisor done")
+                    log("B2 statistics present â€” supervisor done")
                     mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
                     return 0
-        except Exception as exc:  # noqa: BLE001 — never die unattended
+        except Exception as exc:  # noqa: BLE001 â€” never die unattended
             log(f"iteration error (continuing): {type(exc).__name__}: {exc}")
 
         time.sleep(args.poll)
