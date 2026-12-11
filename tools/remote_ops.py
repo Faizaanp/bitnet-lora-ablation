@@ -121,8 +121,41 @@ def b2_status():
             "log_tail": _tail(f"{RES}/b2_pipeline.log")}
 
 
+def artifacts():
+    """All small JSON artifacts, as {relative_path: parsed_json}.
+
+    Transferring over the exec channel avoids the ssh/scp flakiness that made
+    the tarball mirror fail silently (E30). Size-capped so the kernel response
+    stays small; weights are mirrored separately.
+    """
+    out = {}
+    cap = 200_000
+    roots = [(RUNS, 2), (RES, 3)]
+    for root, depth in roots:
+        if not os.path.isdir(root):
+            continue
+        base_depth = root.rstrip("/").count("/")
+        for dirpath, dirnames, filenames in os.walk(root):
+            if dirpath.count("/") - base_depth >= depth:
+                dirnames[:] = []
+            for fn in filenames:
+                if not fn.endswith(".json"):
+                    continue
+                p = os.path.join(dirpath, fn)
+                try:
+                    if os.path.getsize(p) > cap:
+                        continue
+                    with open(p) as f:
+                        out[os.path.relpath(p, "/content")] = json.load(f)
+                except Exception:  # noqa: BLE001 - a corrupt file must not abort
+                    out[os.path.relpath(p, "/content")] = "__unreadable__"
+    return {"files": out, "count": len(out)}
+
+
 OPS = {"state": state, "launch_b1": launch_b1, "launch_b2": launch_b2,
-       "b2_status": b2_status}
+       "b2_status": b2_status, "artifacts": artifacts}
+
+
 
 
 def main():

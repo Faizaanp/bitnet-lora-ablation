@@ -273,22 +273,45 @@ def runner_alive():
 
 
 def mirror_artifacts(tag):
-    """Copy json/log artifacts from the runtime to the local repo."""
+    """Copy JSON artifacts from the runtime to the local repo.
+
+    Primary path is the exec channel (`OP=artifacts`), which needs no ssh/scp
+    and therefore survives the 429s that made the old tarball mirror fail
+    silently (E30). Falls back to the tarball over ssh.
+    """
     dest = LOCAL_RUNS / tag
     dest.mkdir(parents=True, exist_ok=True)
+
+    payload = remote_op("artifacts", timeout=300)
+    if payload and isinstance(payload.get("files"), dict):
+        n = 0
+        for rel, content in payload["files"].items():
+            if content == "__unreadable__":
+                continue
+            p = dest / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(content, f, indent=2)
+            n += 1
+        log(f"mirror {tag}: {n} json files (exec)")
+        return n
+
     ssh("bash /content/remote_snapshot.sh >/dev/null 2>&1 || true", timeout=600)
     r = run(["scp",
              "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
              "-o", "StrictHostKeyChecking=no",
              "-o", "UserKnownHostsFile=NUL",
              "root@colab:/tmp/snap.tgz", str(dest / "snap.tgz")], timeout=900)
-    if r.returncode == 0 and (dest / "snap.tgz").exists():
-        import tarfile
-        with tarfile.open(dest / "snap.tgz") as t:
-            _safe_extract(t, dest)
-        (dest / "snap.tgz").unlink(missing_ok=True)
-        n = sum(1 for _ in dest.rglob("*.json"))
-        log(f"mirror {tag}: {n} json files")
+    if r.returncode != 0 or not (dest / "snap.tgz").exists():
+        log(f"mirror {tag}: FAILED (exec unavailable, scp rc={r.returncode})")
+        return 0
+    import tarfile
+    with tarfile.open(dest / "snap.tgz") as t:
+        _safe_extract(t, dest)
+    (dest / "snap.tgz").unlink(missing_ok=True)
+    n = sum(1 for _ in dest.rglob("*.json"))
+    log(f"mirror {tag}: {n} json files (tar)")
+    return n
 
 
 def publish_status(text):
