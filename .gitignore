@@ -26,6 +26,9 @@ adapter_model.safetensors
 .gdrive/
 colab-logs/
 
+# Periodic Colab runtime snapshots (local-disk safety copies; not versioned)
+results/v2/colab_runs/
+
 # OS
 Thumbs.db
 .DS_Store
