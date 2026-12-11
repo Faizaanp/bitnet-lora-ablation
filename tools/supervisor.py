@@ -99,6 +99,78 @@ def provision():
     log("provision: " + " | ".join(tail))
 
 
+def mirror_weights():
+    """Pull the newest checkpoint-N per run to local disk (resume insurance)."""
+    r = ssh("bash /content/remote_weights.sh", timeout=900)
+    listing = (r.stdout or "").strip().splitlines()
+    if not listing:
+        return 0
+    dest_root = LOCAL_RUNS / "_weights"
+    dest_root.mkdir(parents=True, exist_ok=True)
+    got = 0
+    for line in listing:
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        label, ckpt = parts
+        dest = dest_root / label
+        dest.mkdir(parents=True, exist_ok=True)
+        tgz = dest / f"{ckpt}.tgz"
+        rr = run(["scp",
+                  "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
+                  "-o", "StrictHostKeyChecking=no",
+                  "-o", "UserKnownHostsFile=NUL",
+                  f"root@colab:/tmp/w_{label}.tgz", str(tgz)], timeout=1800)
+        if rr.returncode == 0 and tgz.exists():
+            import tarfile
+            with tarfile.open(tgz) as t:
+                t.extractall(dest)
+            tgz.unlink(missing_ok=True)
+            # keep only the newest locally
+            for old in dest.iterdir():
+                if old.is_dir() and old.name.startswith("checkpoint-") and old.name != ckpt:
+                    shutil.rmtree(old, ignore_errors=True)
+            got += 1
+    if got:
+        log(f"weights mirrored for {got} run(s)")
+    return got
+
+
+def restore_weights():
+    """After a reclaim: push mirrored checkpoints back so --resume works."""
+    src_root = LOCAL_RUNS / "_weights"
+    if not src_root.is_dir():
+        return
+    for label_dir in sorted(src_root.iterdir()):
+        if not label_dir.is_dir():
+            continue
+        ckpts = sorted([d for d in label_dir.iterdir()
+                        if d.is_dir() and d.name.startswith("checkpoint-")],
+                       key=lambda p: int(p.name.split("-")[-1]))
+        if not ckpts:
+            continue
+        newest = ckpts[-1]
+        local_tgz = label_dir / f"{newest.name}.tgz"
+        import tarfile
+        with tarfile.open(local_tgz, "w:gz") as t:
+            t.add(str(newest), arcname=newest.name)
+        ssh(f"mkdir -p /content/runs/{label_dir.name}", timeout=300)
+        rr = run(["scp",
+                  "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
+                  "-o", "StrictHostKeyChecking=no",
+                  "-o", "UserKnownHostsFile=NUL",
+                  str(local_tgz),
+                  f"root@colab:/content/runs/{label_dir.name}/"], timeout=1800)
+        local_tgz.unlink(missing_ok=True)
+        if rr.returncode == 0:
+            ssh(f"cd /content/runs/{label_dir.name} && tar xzf {newest.name}.tgz && "
+                f"rm -f {newest.name}.tgz", timeout=600)
+            log(f"restored {label_dir.name}/{newest.name}")
+    # strip stale log so resume output is attributable to this run
+    ssh("mv -f /content/runs/b1_batch.log /content/runs/b1_batch.prev.log "
+        "2>/dev/null || true", timeout=120)
+
+
 def remote_state():
     """(n_done, n_partial, latest_loss, b2_done) from the runtime."""
     cmd = (
@@ -116,6 +188,16 @@ def remote_state():
     except ValueError:
         done, part = 0, 0
     return done, part, g("LOSS"), g("B2")
+
+
+def runner_alive():
+    """True if the detached B1 runner process exists on the runtime."""
+    try:
+        r = ssh("pgrep -f b1_local_runner >/dev/null && echo YES || echo NO",
+                timeout=180)
+        return "YES" in ((r.stdout or "") + (r.stderr or ""))
+    except Exception:  # noqa: BLE001
+        return True       # unknown -> don't launch a duplicate
 
 
 def mirror_artifacts(tag):
@@ -163,56 +245,72 @@ def main():
     launched_b2 = False
     accel_i = 0
     while True:
-        if not session_alive():
-            accelerator = accels[accel_i % len(accels)]
-            ok, out = try_allocate(accelerator)
-            if not ok:
-                cap = any(m in out for m in CAPACITY_MARKERS)
-                log(("capacity wait: " if cap else "allocate failed: ")
-                    + out.strip().replace("\n", " ")[-160:])
-                accel_i += 1          # rotate: L4 -> G4 -> L4 ...
-                time.sleep(args.retry)
-                continue
-            log(f"GPU allocated ({accelerator})")
-            time.sleep(20)          # let sshd come up
-            provision()
-            ssh(f"mkdir -p /content/runs; cd /content/bitnet_v2 && setsid nohup "
-                f"python -u notebooks/b1_local_runner.py </dev/null "
-                f"> /content/runs/b1_batch.log 2>&1 & sleep 2; echo LAUNCHED")
-            log("B1 runner launched")
-
-        done, part, loss, b2 = remote_state()
-        tag = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         try:
-            mirror_artifacts(tag)
-        except Exception as exc:  # noqa: BLE001
-            log(f"mirror failed: {exc}")
+            if not session_alive():
+                accelerator = accels[accel_i % len(accels)]
+                ok, out = try_allocate(accelerator)
+                if not ok:
+                    cap = any(m in out for m in CAPACITY_MARKERS)
+                    log(("capacity wait: " if cap else "allocate failed: ")
+                        + out.strip().replace("\n", " ")[-160:])
+                    accel_i += 1          # rotate: L4 -> G4 -> L4 ...
+                    time.sleep(args.retry)
+                    continue
+                log(f"GPU allocated ({accelerator})")
+                time.sleep(20)          # let sshd come up
+                provision()
+                restore_weights()       # resume from locally mirrored checkpoints
+                ssh(f"mkdir -p /content/runs; cd /content/bitnet_v2 && setsid nohup "
+                    f"python -u notebooks/b1_local_runner.py </dev/null "
+                    f"> /content/runs/b1_batch.log 2>&1 & sleep 2; echo LAUNCHED")
+                log("B1 runner launched")
+            else:
+                # session survived but the runner may have died (OOM, crash)
+                done_now, _, _, _ = remote_state()
+                if done_now < 9 and not launched_b2 and not runner_alive():
+                    log("session alive but B1 runner is gone — relaunching")
+                    ssh(f"cd /content/bitnet_v2 && setsid nohup python -u "
+                        f"notebooks/b1_local_runner.py </dev/null "
+                        f">> /content/runs/b1_batch.log 2>&1 & sleep 2; echo RELAUNCHED")
 
-        status = (f"# BitNet v2 supervisor status\n\n"
-                  f"updated: {dt.datetime.now().isoformat(timespec='seconds')}\n"
-                  f"B1 complete: {done}/9 (dirs: {part})\n"
-                  f"latest loss: {loss or 'n/a'}\n"
-                  f"b2 artifacts: {b2}\n")
-        url = publish_status(status)
-        log(f"progress {done}/9 | {loss} | status: {url}")
+            done, part, loss, b2 = remote_state()
+            tag = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+            try:
+                mirror_artifacts(tag)
+            except Exception as exc:  # noqa: BLE001
+                log(f"mirror failed: {exc}")
+            try:
+                mirror_weights()
+            except Exception as exc:  # noqa: BLE001
+                log(f"weight mirror failed: {exc}")
 
-        if done >= 9 and not launched_b2:
-            if args.b1_only:
-                log("B1 complete (--b1-only) — stopping")
-                return 0
-            ssh("cd /content/bitnet_v2 && setsid nohup python -u "
-                "notebooks/b2_pipeline.py --stage all </dev/null "
-                "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
-            launched_b2 = True
-            log("B2 pipeline launched")
+            status = (f"# BitNet v2 supervisor status\n\n"
+                      f"updated: {dt.datetime.now().isoformat(timespec='seconds')}\n"
+                      f"B1 complete: {done}/9 (dirs: {part})\n"
+                      f"latest loss: {loss or 'n/a'}\n"
+                      f"b2 artifacts: {b2}\n")
+            url = publish_status(status)
+            log(f"progress {done}/9 | {loss} | status: {url}")
 
-        if launched_b2 and b2 and int(b2) > 0:
-            r = ssh("ls /content/results/b2/seed_aggregate.json "
-                    "/content/results/b2/stats_pair_best_qwen.json 2>/dev/null | wc -l")
-            if (r.stdout or "").strip().strip("0"):
-                log("B2 statistics present — supervisor done")
-                mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
-                return 0
+            if done >= 9 and not launched_b2:
+                if args.b1_only:
+                    log("B1 complete (--b1-only) — stopping")
+                    return 0
+                ssh("cd /content/bitnet_v2 && setsid nohup python -u "
+                    "notebooks/b2_pipeline.py --stage all </dev/null "
+                    "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
+                launched_b2 = True
+                log("B2 pipeline launched")
+
+            if launched_b2 and b2 and int(b2) > 0:
+                r = ssh("ls /content/results/b2/seed_aggregate.json "
+                        "/content/results/b2/stats_pair_best_qwen.json 2>/dev/null | wc -l")
+                if (r.stdout or "").strip().strip("0"):
+                    log("B2 statistics present — supervisor done")
+                    mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
+                    return 0
+        except Exception as exc:  # noqa: BLE001 — never die unattended
+            log(f"iteration error (continuing): {type(exc).__name__}: {exc}")
 
         time.sleep(args.poll)
 
