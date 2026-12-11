@@ -36,3 +36,7 @@ Thumbs.db
 # Editor
 .vscode/
 .idea/
+
+# supervisor runtime logs
+results/v2/supervisor.*
+
