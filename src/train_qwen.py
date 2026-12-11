@@ -265,13 +265,14 @@ def train(args):
         weight_decay=cfg.DEFAULT_WEIGHT_DECAY,
         logging_steps=cfg.LOGGING_STEPS,
         save_strategy=cfg.SAVE_STRATEGY,
+        save_steps=getattr(cfg, "SAVE_STEPS", 100),   # E24: mid-epoch durability
         eval_strategy="epoch",
         bf16=True,
         fp16=False,
         optim=cfg.DEFAULT_OPTIMIZER,
         gradient_checkpointing=True,
         report_to="none",
-        save_total_limit=2,
+        save_total_limit=getattr(cfg, "SAVE_TOTAL_LIMIT", 3),
         load_best_model_at_end=False,
         dataloader_num_workers=0,   # E17 H5: workers would fork collator state
         remove_unused_columns=False,   # E16: Trainer must NOT drop 'completion_start'
