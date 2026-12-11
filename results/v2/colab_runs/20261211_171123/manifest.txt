@@ -1,0 +1,8 @@
+# snapshot 2026-12-11T11:41:28Z
+## dirs
+.
+./bitnet_r4_all_lr1e4
+## sizes
+0	./b1_batch.log
+8.0K	./bitnet_r4_all_lr1e4
+12K	./r4_all.log

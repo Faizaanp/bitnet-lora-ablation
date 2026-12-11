@@ -89,6 +89,22 @@ dev-eval-lossless, NOT data-lossless.
 | E16 | `loss: 0, grad_norm: 0` **persisted even after the E15 offset fix** (match rate 100% yet zero loss) | HF `Trainer(remove_unused_columns=True)` (both trainers, inherited from v1) drops every dataset column that is not in the *model's* forward signature — `completion_start` is not a model argument → **the column is deleted before the collator ever sees it** → all rows masked → loss 0. The E15 runtime warning needs seen≥100, so it didn't stop the run at once | `remove_unused_columns=False` in both TrainingArguments + collator now **hard-raises on batch 1** if features lack `completion_start` (naming this exact footgun). Lesson: any collator that consumes a dataset column must disable used-column pruning or compute its inputs from columns the model forward accepts |
 | E15 | **`loss: 0, grad_norm: 0`** at every step from the first live B1 attempt (a silent 74-min no-op per run) | the E13 tokenizer fix (`fix_mistral_regex=True`) changes in-context tokenization so the standalone encoding of `response_template` (`"\n### SQL:\n"`) **no longer appears** in tokenized training text (SentencePiece fuses at/inside the template boundary) → completion-only mask found no template → masked 100% of every row. transformers' guard returns `logits.sum()*0.0` for all-ignored labels — the exact zero-loss signature. v1's trl path had the identical latent flaw | **three fixes, all verified locally (47 tests)**: (1) `verify_template_matches()` fast-fail in both trainers — 4 live B1 runs died in <5 s each instead of burning 74 min (the guard earned its keep immediately); (2) **masking redesigned: token-subsequence matching REPLACED by string location + offset mapping** — the template is a guaranteed substring of the training text, char position → token index via `offset_mapping`, so no tokenization scheme can hide it; (3) the E16 column-drop guard below. trl dependency dropped entirely |
 | E9 | v1-era: fp16 collapse (`!!!` output), torch.compile Triton loop, SQLite hangs, `=4.51` pip junk, 0% EX @ctx512 | see `docs/problems.md` (v1) | BF16-only; TORCHDYNAMO handled by L4; 5s SQL timeout; ctx 2048 |
+| E19 | `colab ssh` returned `403 ... runtime-proxy token may lack permission` (CLI 0.8.0) | outdated CLI; `pip install --upgrade google-colab-cli` → 0.8.1 fixed it | environment now fully drivable over SSH; see §1b |
+| E20 | Google Drive cannot be mounted over SSH (`drive.mount()` needs interactive OAuth) | Drive was the plan's only durable store | **runtime local disk (236 GB) + `tools/sync_colab.py`** — json/log tarball every 10 min → `results/v2/colab_runs/<ts>/`. Faster than Drive FUSE and immune to E14 corruption. Adapters pulled at phase end |
+| E21 | `xlangai/spider` on HF looked like the obvious data source | its mirror is **parquet-only** — no `database/`, no `train_spider.json` → EX evaluation impossible | Kaggle mirror `jeromeblanchet/yale-universitys-spider-10-nlp-dataset` (96 MB): 166 sqlite DBs + all JSONs, verified identical to the Drive copy. Creds already cached locally (`~/.kaggle/kaggle.json`, user `faizaanpochi`) → pushed to runtime, no user action |
+| E22 | E18 assumed transformers must be pinned to 5.21 for BitNet | tested live: `BitNetForCausalLM` loads natively under **transformers 5.24.1 / torch 2.14.1+cu130** with `dtype=bfloat16, device_map="auto"`; tokenizer + `fix_mistral_regex` fine | no downgrade needed; `<5.22` in requirements is a conservative guard, not currently binding |
+| E23 | timing estimate 1 h/run (from the old 1-epoch config) | **3 epochs = 2100 steps** at ~6.3 s/step (micro-batch 1 + grad-checkpointing on L4) → **~3.7 h train + ~3×15 min val-EX ≈ 4.5 h/run**; 9 runs ≈ **40 GPU-h ≈ 62 CU** | 429 CU available → ample. Note: the session cell's 4 h `sh()` cap would truncate run 1; the local-disk runner has no cap |
+
+## 1b. Execution workflow (established 2026-12-11, autonomous over SSH)
+
+1. `colab new -s bitnet --gpu L4` → persistent named runtime (429 CU balance)
+2. `scp` repo zip + helper scripts via `-o "ProxyCommand=colab ssh --proxy-mode -s bitnet"`
+3. Kaggle creds → runtime → Spider (166 DBs) → `prepare_spider` → `/content/data`
+4. `nohup python -u src/train_bitnet.py ...` in background. **Caveat:** `nohup ... &` still holds the SSH channel open (child inherits the pipe) → launch a *script file* instead, and reclaim with `colab ssh --force`
+5. Chain the rest: `wait_then_sweep.sh` polls for run 1's `metrics.json`, then runs `notebooks/b1_local_runner.py` (idempotent: skips done, `--resume` otherwise)
+6. Durability: `tools/sync_colab.py` every 10 min → local repo
+
+**Verified live (run 1, 2026-12-11 11:35Z):** `loss 1.464 → 1.547 → 1.511`, `grad_norm 0.007–0.018`, GPU 53% / 16.6 GB. Real learning signal, collator working, no zero-loss pathology — the E15/E16 class is closed on real hardware.
 
 ---
 
@@ -96,6 +112,14 @@ dev-eval-lossless, NOT data-lossless.
 
 - **Base BitNet b1.58 zero-shot** (first-5 val smoke): EX 20%, EM 0% — smoke
   only, not a paper number.
+- **B1 run 1 (`bitnet_r4_all_lr1e4`, seed 42, 2026-12-11)** — in flight:
+  loss 1.464 → 1.547 → 1.511 over the first 30 steps, grad_norm 0.007–0.018,
+  GPU 53%/16.6 GB. 2100 steps total (3 epochs). Healthy.
+- **Dataset reality:** this Spider copy has **no gold difficulty labels**
+  (`data_audit.json` → `val_tiers: {"unknown": 1400}`, `stratified: false`).
+  The "difficulty-stratified" sample is a seeded random draw and every
+  difficulty table is the heuristic `classify_difficulty`. Must be stated in
+  the paper.
 - **All other numbers pending:** B1 sweep (9 configs) → selection → B2
   (3 seeds + Qwen + full-dev 1034) → stats.
 
