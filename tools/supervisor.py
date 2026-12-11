@@ -198,8 +198,50 @@ def restore_weights():
         "2>/dev/null || true", timeout=120)
 
 
+def remote_op(op, timeout=180):
+    """Run a remote operation through `colab exec` (E27).
+
+    Returns the parsed JSON payload, or None when the op fails. This is the
+    decision path for progress and launches: it survives the 429s that break
+    `colab ssh`, which must therefore be used only where file transfer is
+    required (scp).
+    """
+    f = REPO / "tools" / "remote_ops.py"
+    if not f.is_file():
+        return None
+    try:
+        r = run([COLAB, "exec", "-s", SESSION, "-f", str(f),
+                 "--env", f"OP={op}", "--timeout", str(max(30, timeout))],
+                timeout=timeout + 120)
+    except Exception as exc:  # noqa: BLE001
+        log(f"exec {op} failed: {type(exc).__name__}")
+        return None
+    out = (r.stdout or "") + (r.stderr or "")
+    m = re.search(r"RESULT_JSON:\s*(\{.*\})", out, re.S)
+    if not m:
+        log(f"exec {op}: no RESULT_JSON ({out.strip()[:100]})")
+        return None
+    try:
+        return json.loads(m.group(1))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def remote_state():
-    """(n_done, n_partial, latest_loss, b2_done) from the runtime."""
+    """(n_done, n_partial, latest_loss, b2_done) from the runtime.
+
+    Prefers the exec channel; falls back to ssh when exec is unavailable.
+    """
+    st = remote_op("state")
+    if st is not None:
+        try:
+            done = int(st.get("done", 0))
+            part = int(st.get("partial", 0))
+        except (TypeError, ValueError):
+            done, part = 0, 0
+        loss = st.get("log_tail") or ""
+        return done, part, loss, len(st.get("b2_artifacts") or [])
+
     cmd = (
         "echo DONE=$(ls -d /content/runs/bitnet_* 2>/dev/null | "
         "while read d; do [ -f $d/metrics.json ] && echo x; done | wc -l); "
@@ -219,6 +261,9 @@ def remote_state():
 
 def runner_alive():
     """True if the detached B1 runner process exists on the runtime."""
+    st = remote_op("state")
+    if st is not None:
+        return bool(st.get("runner_alive", True))
     try:
         r = ssh("pgrep -f \"[b]1_local_runner\" >/dev/null && echo YES || echo NO",
                 timeout=180)
@@ -315,18 +360,23 @@ def main():
                 time.sleep(20)          # let sshd come up
                 provision()
                 restore_weights()       # resume from locally mirrored checkpoints
-                ssh(f"mkdir -p /content/runs; cd /content/bitnet_v2 && setsid nohup "
-                    f"python -u notebooks/b1_local_runner.py </dev/null "
-                    f"> /content/runs/b1_batch.log 2>&1 & sleep 2; echo LAUNCHED")
-                log("B1 runner launched")
+                res = remote_op("launch_b1")
+                if res is None:
+                    ssh(f"mkdir -p /content/runs; cd /content/bitnet_v2 && setsid nohup "
+                        f"python -u notebooks/b1_local_runner.py </dev/null "
+                        f"> /content/runs/b1_batch.log 2>&1 & sleep 2; echo LAUNCHED")
+                log(f"B1 runner launch: {res or 'via ssh'}")
             else:
                 # session survived but the runner may have died (OOM, crash)
                 done_now, _, _, _ = remote_state()
                 if runner_needs_relaunch(done_now, launched_b2, runner_alive()):
                     log("session alive but B1 runner is gone - relaunching")
-                    ssh(f"cd /content/bitnet_v2 && setsid nohup python -u "
-                        f"notebooks/b1_local_runner.py </dev/null "
-                        f">> /content/runs/b1_batch.log 2>&1 & sleep 2; echo RELAUNCHED")
+                    res = remote_op("launch_b1")
+                    if res is None:
+                        ssh(f"cd /content/bitnet_v2 && setsid nohup python -u "
+                            f"notebooks/b1_local_runner.py </dev/null "
+                            f">> /content/runs/b1_batch.log 2>&1 & sleep 2; echo RELAUNCHED")
+                    log(f"relaunch: {res or 'via ssh'}")
 
             done, part, loss, b2 = remote_state()
             tag = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -348,20 +398,22 @@ def main():
             log(f"progress {done}/9 | {loss} | status: {url}")
 
             if should_launch_b2(done, launched_b2, args.b1_only):
-                ssh("cd /content/bitnet_v2 && setsid nohup python -u "
-                    "notebooks/b2_pipeline.py --stage all </dev/null "
-                    "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
+                res = remote_op("launch_b2")
+                if res is None:
+                    ssh("cd /content/bitnet_v2 && setsid nohup python -u "
+                        "notebooks/b2_pipeline.py --stage all </dev/null "
+                        "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
                 launched_b2 = True
-                log("B2 pipeline launched")
+                log(f"B2 pipeline launch: {res or 'via ssh'}")
             elif done >= B1_TOTAL and args.b1_only:
                 log("B1 complete (--b1-only) - stopping")
                 return 0
 
-            if launched_b2 and b2 and int(b2) > 0:
-                r = ssh("ls /content/results/b2/seed_aggregate.json "
-                        "/content/results/b2/stats_pair_best_qwen.json 2>/dev/null | wc -l")
-                if b2_is_complete(int((r.stdout or "0").strip() or 0)):
-                    log("B2 statistics present - supervisor done")
+            if launched_b2:
+                st = remote_op("b2_status") or {}
+                present = len(st.get("present") or [])
+                if b2_is_complete(present):
+                    log(f"B2 statistics present {st.get('present')} - supervisor done")
                     mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
                     return 0
         except Exception as exc:  # noqa: BLE001 — never die unattended
