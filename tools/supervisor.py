@@ -54,12 +54,30 @@ def log(msg):
         f.write(line + "\n")
 
 
-def ssh(cmd, force=True, timeout=900):
-    args = [COLAB, "ssh", "-s", SESSION]
-    if force:
-        args.append("--force")
-    args += ["--", cmd]
-    return run(args, timeout=timeout)
+def ssh(cmd, force=True, timeout=900, retries=3):
+    """Run a remote command. Retries the transient 429 'already-active SSH
+    session' / connection-lost errors so status reporting never goes blank."""
+    last = None
+    for attempt in range(retries):
+        args = [COLAB, "ssh", "-s", SESSION]
+        if force:
+            args.append("--force")
+        args += ["--", cmd]
+        try:
+            r = run(args, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 — timeout/connection drop
+            last = r if False else None
+            log(f"ssh attempt {attempt + 1} failed: {type(exc).__name__}")
+            time.sleep(10)
+            continue
+        blob = (r.stdout or "") + (r.stderr or "")
+        if r.returncode == 0 and not any(
+                m in blob for m in ("Already-active SSH session", "HTTP 429")):
+            return r
+        log(f"ssh attempt {attempt + 1} rc={r.returncode}: {blob.strip()[:90]}")
+        last = r
+        time.sleep(10)
+    return last if last is not None else run([COLAB, "sessions"], timeout=60)
 
 
 def scp(local, remote):
