@@ -127,6 +127,28 @@ dev-eval-lossless, NOT data-lossless.
 
 ## 6. Next Steps / Open Items
 
+**BLOCKED (2026-12-11): no L4 capacity available on Colab.** Everything below
+is code-complete and test-verified; execution resumes the moment a runtime is
+obtainable. Nothing is lost — the pipeline is idempotent and resumable.
+
+1. **Obtain an L4 runtime** (`colab new -s bitnet --gpu L4`, or Colab UI)
+2. `bash /content/setup_runtime.sh` (repo + Kaggle Spider + splits, ~4 min; idempotent)
+3. `python -u notebooks/b1_local_runner.py` — 9 configs, checkpoints every 100
+   steps (~11 min), resumes from `checkpoint-N` after any reclaim
+4. `python -u notebooks/b2_pipeline.py` — stages A–F (selection → finalists →
+   full-dev → stats), also idempotent
+5. Pull artifacts back (`tools/sync_colab.py` runs a 10-min snapshot loop;
+   adapters via scp at phase end)
+6. Phase-2 plan (engine matrix C, adapter-gap A, energy E) at spec checkpoint
+7. Phase-3 multi-task B (CoNLL03-as-JSON + Banking77)
+8. Stretch: D Falcon-E, F BIRD (month-2 CU)
+9. **Paper v2** — global **harder** parameter count (0261), ISCMI's five concerns + A/B/C/E
+
+**Closed items:**
+- [x] Runtime setup scripted and verified twice (166 DBs, prepared splits)
+- [x] Checkpoint cadence fixed (E24) — a reclaim now costs ≤11 min, not a whole epoch
+- [x] B2/B3 pipeline written + tested (6 tests)
+
 - [ ] Record Gate 5b tok/s: **done — 27.4 prefill / 12.4 generation tok/s** @1024 ctx
 - [ ] **B1 sweep — 9 runs** (~25–35 GPU-h): `notebooks/runbooks/b1_sweep.md` (3 groups: rank / modules / LR)
   - **Per-session preflight (every new Colab session):** mount Drive → unzip repo → `pip install -r requirements.txt` → `pip uninstall -y torchao` → verify `DATA_OK`. **NO `HF_HOME` on Drive** (E14 — corrupts the 4.8 GB weights; local cache re-downloads in ~20 s)
@@ -150,4 +172,5 @@ dev-eval-lossless, NOT data-lossless.
 | Date | Session | Runs | Est. CU |
 |---|---|---|---|
 | 2026-11-06 | Phase-0 pilot (prep + smokes + TQ convert + model download) | — | ~15–20 |
-| | | **total** | |
+| 2026-12-11 | SSH bring-up: 3 runtime creations, 1 partial run (11 min, reclaimed), Spider DL | ~3 | ~3 (428.27 → 428.27; rate spikes only while sessions live) |
+| | | **remaining** | **428.27** |

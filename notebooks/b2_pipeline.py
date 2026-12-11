@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""B2 + B3 pipeline: selection evals -> finalists -> full-dev -> statistics.
+
+Runs after the 9 B1 sweep runs. Every stage is idempotent (skips completed
+work) so it can be re-run after a runtime reclaim.
+
+Stages
+  A  selection evals: each B1 run's best epoch checkpoint on the locked
+     100-example val sample (--use_sample_manifest)
+  B  selection table -> best rank / module set / LR  (writes selection.md/json)
+  C  zero-shot baselines on full dev (bitnet, qwen_4bit)
+  D  finalists: best BitNet config x seeds {123,456}; Qwen matched x seeds {42,123,456}
+  E  full-dev (1034) evaluations for all finalists
+  F  statistics: paired bootstrap + approximate randomization, seed aggregation
+
+Usage on the runtime:
+    cd /content/bitnet_v2
+    python -u notebooks/b2_pipeline.py --stage all            # everything
+    python -u notebooks/b2_pipeline.py --stage A              # just selection evals
+"""
+import argparse
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+REPO = "/content/bitnet_v2"
+DATA = "/content/data"
+DB = "/content/spider/database"
+RUNS = "/content/runs"
+RES = "/content/results"
+SAMPLE = os.path.join(DATA, "val_sample_100.jsonl")
+
+ALL = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+ATTN = ["q_proj", "k_proj", "v_proj", "o_proj"]
+MLP = ["gate_proj", "up_proj", "down_proj"]
+
+# label -> (rank, target_modules, learning_rate). Mirrors b1_local_runner.SWEEP.
+SWEEP = {
+    "bitnet_r4_all_lr1e4": (4, ALL, "1e-4"),
+    "bitnet_r8_all_lr1e4": (8, ALL, "1e-4"),
+    "bitnet_r16_all_lr1e4": (16, ALL, "1e-4"),
+    "bitnet_r32_all_lr1e4": (32, ALL, "1e-4"),
+    "bitnet_r4_attn_lr1e4": (4, ATTN, "1e-4"),
+    "bitnet_r4_mlp_lr1e4": (4, MLP, "1e-4"),
+    "bitnet_r4_attn_lr5e5": (4, ATTN, "5e-5"),
+    "bitnet_r4_attn_lr2e4": (4, ATTN, "2e-4"),
+    "bitnet_r4_attn_lr5e4": (4, ATTN, "5e-4"),
+}
+SEEDS_FINAL = [123, 456]
+SEEDS_QWEN = [42, 123, 456]
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def run(cmd, timeout=None):
+    log(f"\n$ {' '.join(cmd)}")
+    t0 = time.time()
+    proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+    for line in proc.stdout:
+        print("  " + line.rstrip(), flush=True)
+    rc = proc.wait()
+    log(f"  rc={rc} in {(time.time()-t0)/60:.1f} min")
+    return rc
+
+
+def ensure_dirs():
+    for d in (RES, RUNS, os.path.join(RES, "b1"), os.path.join(RES, "b2")):
+        os.makedirs(d, exist_ok=True)
+
+
+def model_ckpt_dir(run_label):
+    """Best epoch checkpoint for a B1 run, per spec 5.2 (highest val_ex).
+
+    Falls back to final/ when eval_history.json is missing.
+    """
+    d = os.path.join(RUNS, run_label)
+    hist_path = os.path.join(d, "eval_history.json")
+    best_epoch, best_ex = None, -1.0
+    if os.path.isfile(hist_path):
+        try:
+            for h in json.load(open(hist_path)):
+                if h.get("val_ex", -1) > best_ex:
+                    best_ex, best_epoch = h["val_ex"], h.get("epoch")
+        except Exception:
+            pass
+    if best_epoch is not None:
+        cand = os.path.join(d, f"checkpoint_epoch{best_epoch}")
+        if os.path.isdir(cand):
+            return cand, best_epoch, best_ex
+    return os.path.join(d, "final"), None, best_ex
+
+
+# ---------------------------------------------------------------------------
+# Stage A — selection evals on the locked 100-example sample
+# ---------------------------------------------------------------------------
+
+def stage_a():
+    log("\n" + "=" * 70)
+    log("  STAGE A — selection evals (locked 100-sample)")
+    log("=" * 70)
+    done = 0
+    for label in SWEEP:
+        run_dir = os.path.join(RUNS, label)
+        if not os.path.isfile(os.path.join(run_dir, "metrics.json")):
+            log(f"[skip] {label}: B1 run incomplete (no metrics.json)")
+            continue
+        out = os.path.join(RES, "b1", label)
+        summary = os.path.join(out, "eval_summary_val.json")
+        if os.path.isfile(summary):
+            log(f"[skip] {label}: {summary} exists")
+            done += 1
+            continue
+        ckpt, epoch, ex = model_ckpt_dir(label)
+        log(f"[eval] {label}: ckpt={os.path.basename(ckpt)} "
+            f"(best epoch {epoch}, val_ex {ex})")
+        rc = run([sys.executable, "src/evaluate_spider.py",
+                  "--checkpoint_dir", ckpt, "--model_type", "bitnet",
+                  "--data_dir", DATA, "--spider_db_dir", DB,
+                  "--output_dir", out, "--use_sample_manifest",
+                  "--seed", "42", "--run_label", label])
+        if rc == 0:
+            done += 1
+    log(f"\nSTAGE A: {done}/{len(SWEEP)} selection evals available")
+    return done
+
+
+# ---------------------------------------------------------------------------
+# Stage B — selection table + best configuration
+# ---------------------------------------------------------------------------
+
+def stage_b():
+    log("\n" + "=" * 70)
+    log("  STAGE B — selection table")
+    log("=" * 70)
+    rows = []
+    for label in SWEEP:
+        p = os.path.join(RES, "b1", label, "eval_summary_val.json")
+        if not os.path.isfile(p):
+            continue
+        s = json.load(open(p))
+        epoch = None
+        hist_p = os.path.join(RUNS, label, "eval_history.json")
+        if os.path.isfile(hist_p):
+            try:
+                hist = json.load(open(hist_p))
+                epoch = max(hist, key=lambda h: h.get("val_ex", -1)).get("epoch")
+            except Exception:
+                pass
+        rows.append({
+            "run": label,
+            "rank": SWEEP[label][0],
+            "modules": ("attn" if SWEEP[label][1] == ATTN else
+                        "mlp" if SWEEP[label][1] == MLP else "all"),
+            "lr": SWEEP[label][2],
+            "val_ex": s.get("execution_accuracy"),
+            "val_em": s.get("exact_match"),
+            "best_epoch": epoch,
+            "n": s.get("total_examples"),
+            "ex_timeouts": s.get("ex_timeouts", 0),
+            "db_missing": s.get("db_missing", 0),
+        })
+    if not rows:
+        log("STAGE B: no selection evals yet — run stage A first")
+        return None
+
+    rows.sort(key=lambda r: (-(r["val_ex"] or -1), r["run"]))
+    md = ["| run | rank | modules | lr | val EX | val EM | best epoch | n | timeouts | db-missing |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        md.append(f"| {r['run']} | {r['rank']} | {r['modules']} | {r['lr']} | "
+                  f"{r['val_ex']} | {r['val_em']} | {r['best_epoch']} | {r['n']} | "
+                  f"{r['ex_timeouts']} | {r['db_missing']} |")
+    best = rows[0]
+    md += ["", f"**Selected:** `{best['run']}` — rank {best['rank']}, "
+               f"{best['modules']}, lr {best['lr']}, val EX {best['val_ex']}%."]
+    out = os.path.join(RES, "selection.md")
+    with open(out, "w") as f:
+        f.write("# B1 Selection (locked 100-example val sample)\n\n"
+                + "\n".join(md) + "\n")
+    with open(os.path.join(RES, "selection.json"), "w") as f:
+        json.dump({"rows": rows, "best": best}, f, indent=2)
+    log("\n".join(md))
+    log(f"\nSTAGE B: wrote {out}")
+    return best
+
+
+# ---------------------------------------------------------------------------
+# Stage C — zero-shot baselines on full dev
+# ---------------------------------------------------------------------------
+
+def stage_c():
+    log("\n" + "=" * 70)
+    log("  STAGE C — zero-shot baselines on full dev (1034)")
+    log("=" * 70)
+    for mt in ("bitnet", "qwen_4bit"):
+        out = os.path.join(RES, "b2", f"zero_shot_{mt}")
+        if os.path.isfile(os.path.join(out, "eval_summary_dev.json")):
+            log(f"[skip] zero_shot_{mt}: summary exists")
+            continue
+        run([sys.executable, "src/evaluate_spider.py",
+             "--checkpoint_dir", "/content/none", "--model_type", mt,
+             "--data_dir", DATA, "--spider_db_dir", DB,
+             "--output_dir", out, "--eval_split", "dev", "--max_examples", "0",
+             "--zero_shot", "--run_label", f"zero_shot_{mt}"])
+
+
+# ---------------------------------------------------------------------------
+# Stage D — finalist training (BitNet best x2 seeds, Qwen x3 seeds)
+# ---------------------------------------------------------------------------
+
+def stage_d(best):
+    log("\n" + "=" * 70)
+    log("  STAGE D — finalist training")
+    log("=" * 70)
+    rank, modules, lr = SWEEP[best["run"]]
+    mods_name = ("attn" if modules == ATTN else "mlp" if modules == MLP else "all")
+
+    for seed in SEEDS_FINAL:
+        label = f"bitnet_best_{mods_name}_r{rank}_{lr}_seed{seed}"
+        out = os.path.join(RUNS, label)
+        if os.path.isfile(os.path.join(out, "metrics.json")):
+            log(f"[skip] {label}: done")
+            continue
+        cmd = [sys.executable, "src/train_bitnet.py",
+               "--rank", str(rank), "--target_modules", *modules,
+               "--learning_rate", lr, "--seed", str(seed),
+               "--output_dir", out, "--data_dir", DATA, "--spider_db_dir", DB]
+        if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
+            cmd.append("--resume")
+        run(cmd)
+
+    for seed in SEEDS_QWEN:
+        label = f"qwen_4bit_seed{seed}"
+        out = os.path.join(RUNS, label)
+        if os.path.isfile(os.path.join(out, "metrics.json")):
+            log(f"[skip] {label}: done")
+            continue
+        cmd = [sys.executable, "src/train_qwen.py",
+               "--rank", "4", "--target_modules", *ATTN,
+               "--learning_rate", "2e-4", "--seed", str(seed),
+               "--output_dir", out, "--data_dir", DATA, "--spider_db_dir", DB]
+        if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
+            cmd.append("--resume")
+        run(cmd)
+
+
+# ---------------------------------------------------------------------------
+# Stage E — full-dev evaluations for all finalists
+# ---------------------------------------------------------------------------
+
+def finalist_runs(best):
+    """(run_label, model_type, seed) for every model needing a full-dev eval."""
+    rank, modules, lr = SWEEP[best["run"]]
+    mods_name = ("attn" if modules == ATTN else "mlp" if modules == MLP else "all")
+    out = [(best["run"], "bitnet", 42)]
+    for seed in SEEDS_FINAL:
+        out.append((f"bitnet_best_{mods_name}_r{rank}_{lr}_seed{seed}", "bitnet", seed))
+    for seed in SEEDS_QWEN:
+        out.append((f"qwen_4bit_seed{seed}", "qwen_4bit", seed))
+    return out
+
+
+def stage_e(best):
+    log("\n" + "=" * 70)
+    log("  STAGE E — full-dev evaluations (1034 examples)")
+    log("=" * 70)
+    for label, mt, seed in finalist_runs(best):
+        run_dir = os.path.join(RUNS, label)
+        if not os.path.isfile(os.path.join(run_dir, "metrics.json")):
+            log(f"[skip] {label}: training incomplete")
+            continue
+        out = os.path.join(RES, "b2", label)
+        if os.path.isfile(os.path.join(out, "eval_summary_dev.json")):
+            log(f"[skip] {label}: full-dev summary exists")
+            continue
+        ckpt, epoch, ex = model_ckpt_dir(label)
+        log(f"[eval] {label} ({mt}, seed {seed}) ckpt={os.path.basename(ckpt)}")
+        run([sys.executable, "src/evaluate_spider.py",
+             "--checkpoint_dir", ckpt, "--model_type", mt,
+             "--data_dir", DATA, "--spider_db_dir", DB,
+             "--output_dir", out, "--eval_split", "dev", "--max_examples", "0",
+             "--seed", str(seed), "--run_label", label])
+
+
+# ---------------------------------------------------------------------------
+# Stage F — statistics
+# ---------------------------------------------------------------------------
+
+def stage_f(best):
+    log("\n" + "=" * 70)
+    log("  STAGE F — significance + seed aggregation")
+    log("=" * 70)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "stats_mod", os.path.join(REPO, "src", "stats.py"))
+    st = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(st)
+
+    runs = finalist_runs(best)
+    by_model = {"bitnet": [], "qwen_4bit": []}
+    for label, mt, seed in runs:
+        p = os.path.join(RES, "b2", label, "eval_summary_dev.json")
+        if os.path.isfile(p):
+            by_model[mt].append((label, json.load(open(p))))
+
+    agg = {}
+    for mt, items in by_model.items():
+        if items:
+            agg[mt] = st.aggregate_seeds([s for _, s in items],
+                                         ["execution_accuracy", "exact_match"])
+    if agg:
+        with open(os.path.join(RES, "b2", "seed_aggregate.json"), "w") as f:
+            json.dump(agg, f, indent=2)
+        log(json.dumps(agg, indent=2))
+
+    def first_result(mt):
+        for label, _ in by_model[mt]:
+            p = os.path.join(RES, "b2", label, "eval_results_dev.json")
+            if os.path.isfile(p):
+                return p
+        return None
+
+    a, b = first_result("bitnet"), first_result("qwen_4bit")
+    if a and b:
+        try:
+            st.assert_pairable(a, b)
+            res = {
+                "a": a, "b": b,
+                "bootstrap": st.paired_bootstrap(st.load_correctness(a),
+                                                 st.load_correctness(b)),
+                "randomization": st.approximate_randomization(
+                    st.load_correctness(a), st.load_correctness(b)),
+            }
+            with open(os.path.join(RES, "b2", "stats_pair_best_qwen.json"), "w") as f:
+                json.dump(res, f, indent=2)
+            log(json.dumps(res, indent=2))
+        except Exception as exc:  # noqa: BLE001
+            log(f"[warn] pair test skipped: {exc}")
+    else:
+        log("[skip] pair test: need both models' dev results")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stage", default="all",
+                    choices=["A", "B", "C", "D", "E", "F", "all"])
+    args = ap.parse_args()
+    ensure_dirs()
+    best = None
+    if args.stage in ("A", "all"):
+        stage_a()
+    if args.stage in ("B", "all"):
+        best = stage_b()
+    if best is None:
+        p = os.path.join(RES, "selection.json")
+        if os.path.isfile(p):
+            best = json.load(open(p)).get("best")
+    if args.stage in ("C", "all"):
+        stage_c()
+    if best is None:
+        log("\n[stop] no selection (stage B) yet — run stages A+B first")
+        return 1
+    if args.stage in ("D", "all"):
+        stage_d(best)
+    if args.stage in ("E", "all"):
+        stage_e(best)
+    if args.stage in ("F", "all"):
+        stage_f(best)
+    log(f"\nDONE stage={args.stage}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
