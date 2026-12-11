@@ -28,6 +28,16 @@ ls /content/bitnet_v2/src | head -5
 echo "--- torchao guard (E11) ---"
 pip -q uninstall -y torchao || true
 
+echo "--- python deps (E29: setup previously skipped this; B2 stage D needs
+bitsandbytes for Qwen 4-bit and would have crashed after B1 finished) ---"
+pip -q install -r /content/bitnet_v2/requirements.txt 2>&1 | tail -3
+python - <<'PY'
+import importlib
+need = ["torch", "transformers", "peft", "datasets", "accelerate", "bitsandbytes"]
+missing = [m for m in need if importlib.util.find_spec(m) is None]
+print("deps missing:", missing or "none")
+PY
+
 echo "--- spider ---"
 if [ ! -f /content/spider/train_spider.json ]; then
   mkdir -p /content/spider_dl
