@@ -1,0 +1,159 @@
+"""Tests for the paper-table generator (tools/make_paper_tables.py).
+
+The generator is what converts artifacts into the paper's tables the moment
+runs finish. It must be correct on *synthetic* artifacts now, and it must
+never invent a number: missing artifacts render as PENDING.
+"""
+import importlib.util
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def load_tables():
+    spec = importlib.util.spec_from_file_location(
+        "paper_tables", REPO / "tools" / "make_paper_tables.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+pt = load_tables()
+
+SELECTION = {"best": {"run": "bitnet_r4_attn_lr1e4", "rank": 4, "modules": "attn", "lr": "1e-4"}, "rows": [
+    {"run": "bitnet_r4_all_lr1e4", "rank": 4, "modules": "all", "lr": "1e-4",
+     "val_ex": 29.0, "val_em": 10.0, "best_epoch": 3, "n": 100,
+     "ex_timeouts": 0, "db_missing": 0},
+    {"run": "bitnet_r8_all_lr1e4", "rank": 8, "modules": "all", "lr": "1e-4",
+     "val_ex": 23.0, "val_em": 12.0, "best_epoch": 2, "n": 100,
+     "ex_timeouts": 1, "db_missing": 0},
+    {"run": "bitnet_r4_attn_lr1e4", "rank": 4, "modules": "attn", "lr": "1e-4",
+     "val_ex": 33.0, "val_em": 13.0, "best_epoch": 3, "n": 100,
+     "ex_timeouts": 0, "db_missing": 0},
+    {"run": "bitnet_r4_mlp_lr1e4", "rank": 4, "modules": "mlp", "lr": "1e-4",
+     "val_ex": 26.0, "val_em": 12.0, "best_epoch": 1, "n": 100,
+     "ex_timeouts": 0, "db_missing": 0},
+    {"run": "bitnet_r4_attn_lr5e5", "rank": 4, "modules": "attn", "lr": "5e-5",
+     "val_ex": 28.0, "val_em": 6.0, "best_epoch": 2, "n": 100,
+     "ex_timeouts": 0, "db_missing": 0},
+]}
+
+
+class TestRankTable:
+    def test_rows_sorted_by_rank_and_only_all_modules(self):
+        md = pt.table_rank_sweep(SELECTION)
+        lines = [l for l in md.splitlines() if l.startswith("| r=")]
+        assert [l.split("|")[1].strip() for l in lines] == ["r=4", "r=8"]
+        assert "29.0%" in md and "23.0%" in md
+
+    def test_pending_when_no_rows(self):
+        md = pt.table_rank_sweep({"rows": []})
+        assert md.count("---") >= 1
+        assert "r=4" not in md
+
+
+class TestModuleAndLrTables:
+    def test_module_table_orders_all_attn_mlp(self):
+        md = pt.table_module_sweep(SELECTION)
+        first_cells = [l.split("|")[1].strip() for l in md.splitlines()
+                       if l.startswith("| ") and "modules" not in l and "---" not in l]
+        assert first_cells == ["all", "attn", "mlp"]
+
+    def test_module_table_restricted_to_selected_rank(self):
+        """The rank sweep's r=8 'all' row must not leak into the module table."""
+        md = pt.table_module_sweep(SELECTION)
+        assert "r=8" not in md
+        assert md.count("| all |") == 1
+
+    def test_lr_table_sorted_numerically(self):
+        md = pt.table_lr_sweep(SELECTION)
+        lr_cells = [l.split("|")[1].strip() for l in md.splitlines()
+                    if l.startswith("| ") and "learning rate" not in l
+                    and "---" not in l]
+        assert lr_cells == ["5e-5", "1e-4"]
+
+    def test_best_epoch_is_reported(self):
+        assert "| 3 |" in pt.table_module_sweep(SELECTION)
+
+
+class TestFinalistTable:
+    def test_pending_without_aggregate(self):
+        md = pt.table_finalists(None)
+        assert md.count(pt.PENDING) >= 6
+
+    def test_mean_and_std_rendered(self):
+        agg = {"bitnet": {"execution_accuracy": {"mean": 33.0, "std": 2.0, "n": 3},
+                          "exact_match": {"mean": 13.0, "std": 1.5, "n": 3}},
+               "qwen_4bit": {"execution_accuracy": {"mean": 57.0, "std": 0.7, "n": 3},
+                             "exact_match": {"mean": 30.0, "std": 1.0, "n": 3}}}
+        md = pt.table_finalists(agg)
+        assert "33.0 ± 2.0 %" in md and "57.0 ± 0.7 %" in md
+        assert "| 3 |" in md
+
+
+class TestSignificanceTable:
+    def test_delta_in_percentage_points(self):
+        pair = {"bootstrap": {"delta": -0.24, "p_value": 0.0002},
+                "randomization": {"p_value": 0.0008}}
+        md = pt.table_significance(pair)
+        assert "-24.00 pp" in md
+        assert "0.0002" in md
+
+    def test_pending_without_pair(self):
+        assert pt.PENDING in pt.table_significance(None)
+
+
+class TestEngineTable:
+    def test_renders_benchmark_schema(self):
+        bench = {"hf_eager": {"summary": {
+            "decode_tok_s": {"mean": 1.8}, "prefill_tok_s": {"mean": 237.6},
+            "first_token_latency_ms": {"mean": 1134.8},
+            "peak_memory_gb": {"mean": 4.95}, "num_examples": 200}}}
+        md = pt.table_engine_matrix(bench)
+        assert "hf_eager" in md and "1.8" in md and "4.95 GB" in md and "| 200 |" in md
+
+    def test_pending_when_empty(self):
+        assert pt.PENDING in pt.table_engine_matrix({})
+
+
+class TestAdapterGapTable:
+    def test_all_four_paths_listed_when_pending(self):
+        md = pt.table_adapter_gap(None)
+        for p in ("A1", "A2", "A3", "A4"):
+            assert p in md
+
+    def test_measured_rows(self):
+        gap = [{"path": "A1 naive ternary merge", "format": "ternary",
+                "ex": 8.0, "decode_tok_s": 12.0, "peak_mem_gb": 1.2}]
+        md = pt.table_adapter_gap(gap)
+        assert "8.0%" in md and "12.0" in md
+
+
+class TestBuildAll:
+    def test_all_tables_pending_on_empty_results_dir(self, tmp_path):
+        tables = pt.build_all(str(tmp_path))
+        assert set(tables) == {
+            "table1_rank.md", "table2_modules.md", "table3_lr.md",
+            "table4_finalists.md", "table5_significance.md",
+            "table6_engines.md", "table7_adapter_gap.md", "PROVENANCE.md"}
+        for name, content in tables.items():
+            if name != "PROVENANCE.md":
+                assert content.strip(), name
+        # provenance must state units, hardware and the heuristic-difficulty caveat
+        prov = tables["PROVENANCE.md"]
+        assert "L4" in prov and "heuristic" in prov and "n=1034" in prov
+
+    def test_reads_real_artifacts(self, tmp_path):
+        (tmp_path / "selection.json").write_text(json.dumps(SELECTION))
+        (tmp_path / "b2").mkdir()
+        (tmp_path / "b2" / "seed_aggregate.json").write_text(json.dumps(
+            {"bitnet": {"execution_accuracy": {"mean": 33.0, "std": 2.0, "n": 3}}}))
+        tables = pt.build_all(str(tmp_path))
+        assert "29.0%" in tables["table1_rank.md"]
+        assert "33.0 ± 2.0 %" in tables["table4_finalists.md"]
+
+    def test_corrupt_artifact_does_not_crash(self, tmp_path):
+        (tmp_path / "selection.json").write_text("{not json")
+        tables = pt.build_all(str(tmp_path))
+        assert pt.PENDING in tables["table1_rank.md"]

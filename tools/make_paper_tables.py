@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Generate the paper's result tables from v2 artifacts (no GPU, no network).
+
+The study writes machine-readable artifacts (selection.json, per-run
+eval_summary_dev.json, benchmark_*.json, seed_aggregate.json,
+stats_pair_best_qwen.json). This module turns them into the exact tables the
+paper needs, with provenance (n, seeds, hardware, engine) carried into every
+caption so a reader can tell measured from estimated.
+
+Design
+  * Every builder takes plain dicts and returns markdown, so it is unit-tested
+    against synthetic artifacts before real ones exist.
+  * Missing artifacts never crash the generator: the table is emitted with an
+    explicit "PENDING" marker instead of an invented value. A paper table that
+    silently omits a row is worse than one that says it is not ready.
+  * Numbers are formatted from the artifact, never recomputed.
+"""
+import argparse
+import json
+import os
+
+PENDING = "PENDING"
+
+
+def _fmt(v, nd=1, suffix=""):
+    if v is None:
+        return PENDING
+    if isinstance(v, float):
+        return f"{v:.{nd}f}{suffix}"
+    return f"{v}{suffix}"
+
+
+def _table(headers, rows):
+    out = ["| " + " | ".join(headers) + " |",
+           "|" + "|".join(["---"] * len(headers)) + "|"]
+    for r in rows:
+        out.append("| " + " | ".join(str(c) for c in r) + " |")
+    return "\n".join(out)
+
+
+def _pending_row(n_cols):
+    return [PENDING] * n_cols
+
+
+def table_rank_sweep(selection):
+    """Table 1: rank sweep (all modules, lr 1e-4, seed 42)."""
+    rows = [r for r in selection.get("rows", []) if r.get("modules") == "all"]
+    rows.sort(key=lambda r: r.get("rank", 0))
+    if not rows:
+        return _table(["rank", "val EX", "val EM", "best epoch", "n", "run"],
+                      [_pending_row(6)])
+    body = [[f"r={r['rank']}", _fmt(r.get("val_ex"), 1, "%"),
+             _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"),
+             r.get("n"), r.get("run")] for r in rows]
+    return _table(["rank", "val EX", "val EM", "best epoch", "n", "run"], body)
+
+
+def table_module_sweep(selection):
+    """Table 2: target-module sweep at the SELECTED rank (lr 1e-4).
+
+    Restricting to the selected rank is essential: including the rank sweep's
+    'all' rows for r=8/16/32 would mix two experiments in one table.
+    """
+    best = selection.get("best") or {}
+    rank = best.get("rank")
+    rows = [r for r in selection.get("rows", [])
+            if r.get("lr") == "1e-4" and r.get("modules") in ("all", "attn", "mlp")
+            and (rank is None or r.get("rank") == rank)]
+    order = {"all": 0, "attn": 1, "mlp": 2}
+    rows.sort(key=lambda r: order.get(r.get("modules"), 9))
+    headers = ["target modules", "rank", "val EX", "val EM", "best epoch", "n", "run"]
+    if not rows:
+        return _table(headers, [_pending_row(len(headers))])
+    body = [[r.get("modules"), f"r={r.get('rank')}", _fmt(r.get("val_ex"), 1, "%"),
+             _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"), r.get("n"),
+             r.get("run")]
+            for r in rows]
+    return _table(headers, body)
+
+
+def table_lr_sweep(selection):
+    """Table 3: learning-rate sweep (attention-only)."""
+    rows = [r for r in selection.get("rows", []) if r.get("modules") == "attn"]
+
+    def key(r):
+        try:
+            return float(r.get("lr"))
+        except (TypeError, ValueError):
+            return 9.9
+    rows.sort(key=key)
+    body = [[_fmt(r.get("lr")), _fmt(r.get("val_ex"), 1, "%"),
+             _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"), r.get("n")]
+            for r in rows]
+    return _table(["learning rate", "val EX", "val EM", "best epoch", "n"], body)
+
+
+def table_finalists(aggregate):
+    """Table 4: full-dev (n=1034) finalists, mean +/- s.d. over seeds."""
+    if not aggregate:
+        return _table(["model", "full-dev EX", "full-dev EM", "seeds"],
+                      [["BitNet b1.58 (LoRA)", PENDING, PENDING, PENDING],
+                       ["Qwen2.5-3B NF4 (LoRA)", PENDING, PENDING, PENDING]])
+    body = []
+    for model in ("bitnet", "qwen_4bit"):
+        m = aggregate.get(model) or {}
+        ex = m.get("execution_accuracy", {})
+        em = m.get("exact_match", {})
+        body.append([
+            "BitNet b1.58 (LoRA)" if model == "bitnet" else "Qwen2.5-3B NF4 (LoRA)",
+            f"{_fmt(ex.get('mean'), 1)} ± {_fmt(ex.get('std'), 1)} %",
+            f"{_fmt(em.get('mean'), 1)} ± {_fmt(em.get('std'), 1)} %",
+            ex.get("n", PENDING),
+        ])
+    return _table(["model", "full-dev EX", "full-dev EM", "seeds"], body)
+
+
+def table_significance(pair):
+    """Table 5: paired tests on the same 1034 dev examples."""
+    if not pair:
+        return _table(["comparison", "Δ EX", "bootstrap p", "randomization p"],
+                      [["BitNet vs Qwen (paired)", PENDING, PENDING, PENDING]])
+    b = pair.get("bootstrap", {})
+    r = pair.get("randomization", {})
+    delta = b.get("delta")
+    return _table(
+        ["comparison", "Δ EX", "bootstrap p", "randomization p"],
+        [["BitNet vs Qwen (paired)",
+          _fmt(delta * 100 if isinstance(delta, float) else None, 2, " pp"),
+          _fmt(b.get("p_value"), 4), _fmt(r.get("p_value"), 4)]])
+
+
+def table_engine_matrix(benchmarks):
+    """Table 6: engine matrix (same checkpoints, same prompts)."""
+    rows = []
+    for path, data in sorted(benchmarks.items()):
+        s = (data or {}).get("summary", {})
+        rows.append([
+            path,
+            _fmt((s.get("decode_tok_s") or {}).get("mean"), 1),
+            _fmt((s.get("prefill_tok_s") or {}).get("mean"), 1),
+            _fmt((s.get("first_token_latency_ms") or {}).get("mean"), 0, " ms"),
+            _fmt((s.get("peak_memory_gb") or {}).get("mean"), 2, " GB"),
+            s.get("num_examples", PENDING),
+        ])
+    if not rows:
+        return _table(["path", "decode tok/s", "prefill tok/s", "TTFT", "peak mem", "n"],
+                      [[PENDING] * 6])
+    return _table(["path", "decode tok/s", "prefill tok/s", "TTFT", "peak mem", "n"], rows)
+
+
+def table_adapter_gap(gap):
+    """Table 7: adapter-kernel gap (Contribution A)."""
+    if not gap:
+        return _table(["path", "format", "EX", "decode tok/s", "peak mem"],
+                      [["A1 naive ternary merge", PENDING, PENDING, PENDING, PENDING],
+                       ["A2 dequant-merge-recast", PENDING, PENDING, PENDING, PENDING],
+                       ["A3 runtime LoRA", PENDING, PENDING, PENDING, PENDING],
+                       ["A4 adapter quantization", PENDING, PENDING, PENDING, PENDING]])
+    body = [[g.get("path", PENDING), g.get("format", PENDING),
+             _fmt(g.get("ex"), 1, "%"), _fmt(g.get("decode_tok_s"), 1),
+             _fmt(g.get("peak_mem_gb"), 2, " GB")] for g in gap]
+    return _table(["path", "format", "EX", "decode tok/s", "peak mem"], body)
+
+
+PROVENANCE = (
+    "Provenance: sweep tables are selection evidence on the locked 100-example "
+    "validation sample (single seed, n=100); finalist tables are full Spider dev "
+    "(n=1034) with 3 seeds {42,123,456}; significance is a paired bootstrap over "
+    "examples with approximate randomization as a robustness check. Hardware: "
+    "1x NVIDIA L4. Difficulty strata in any accompanying table are heuristic "
+    "(this Spider release ships no gold labels)."
+)
+
+
+def _load(path):
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001 - a corrupt artifact must not crash tables
+        return None
+
+
+def build_all(results_dir):
+    sel = _load(os.path.join(results_dir, "selection.json")) or {"rows": []}
+    agg = _load(os.path.join(results_dir, "b2", "seed_aggregate.json"))
+    pair = _load(os.path.join(results_dir, "b2", "stats_pair_best_qwen.json"))
+    bench = {}
+    for name in sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []:
+        if name.startswith("benchmark_") and name.endswith(".json"):
+            bench[name[len("benchmark_"):-len(".json")]] = _load(
+                os.path.join(results_dir, name))
+    gap = _load(os.path.join(results_dir, "adapter_gap.json"))
+
+    return {
+        "table1_rank.md": ("## Table 1 — LoRA rank sweep (all modules, lr 1e-4, seed 42)\n\n"
+                           + table_rank_sweep(sel)),
+        "table2_modules.md": ("## Table 2 — Target-module sweep (lr 1e-4)\n\n"
+                              + table_module_sweep(sel)),
+        "table3_lr.md": ("## Table 3 — Learning-rate sweep (attention-only)\n\n"
+                         + table_lr_sweep(sel)),
+        "table4_finalists.md": ("## Table 4 — Finalists on full Spider dev (n=1034)\n\n"
+                                + table_finalists(agg)),
+        "table5_significance.md": ("## Table 5 — Paired significance tests\n\n"
+                                   + table_significance(pair)),
+        "table6_engines.md": ("## Table 6 — Engine matrix (same checkpoints)\n\n"
+                              + table_engine_matrix(bench)),
+        "table7_adapter_gap.md": ("## Table 7 — Adapter–kernel gap\n\n"
+                                  + table_adapter_gap(gap)),
+        "PROVENANCE.md": PROVENANCE,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Emit paper tables from v2 artifacts")
+    ap.add_argument("--results_dir", default="results/v2")
+    ap.add_argument("--out_dir", default="docs/tables")
+    args = ap.parse_args()
+    tables = build_all(args.results_dir)
+    os.makedirs(args.out_dir, exist_ok=True)
+    for name, content in tables.items():
+        with open(os.path.join(args.out_dir, name), "w", encoding="utf-8") as f:
+            f.write(content.rstrip() + "\n")
+    n_pending = sum(1 for c in tables.values() if PENDING in c)
+    print(f"wrote {len(tables)} files to {args.out_dir} "
+          f"({n_pending} still contain {PENDING})")
+
+
+if __name__ == "__main__":
+    main()
