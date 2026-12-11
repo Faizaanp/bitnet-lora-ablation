@@ -35,8 +35,15 @@ import glob
 
 def _plt():
     """Lazy matplotlib import (E17 B#4): summarize_v2 and the CLI must work
-    on machines without matplotlib — only the figure functions need it."""
-    import matplotlib
+    on machines without matplotlib — only the figure functions need it.
+    """
+    try:
+        import matplotlib
+    except ImportError as exc:  # noqa: BLE001
+        raise SystemExit(
+            "matplotlib is required for figures only: pip install matplotlib. "
+            "Aggregation (summarize_v2) and CSV/Latex export work without it."
+        ) from exc
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import matplotlib.ticker as ticker
