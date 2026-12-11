@@ -65,7 +65,7 @@ def ssh(cmd, force=True, timeout=900, retries=3):
         args += ["--", cmd]
         try:
             r = run(args, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 â€” timeout/connection drop
+        except Exception as exc:  # noqa: BLE001 — timeout/connection drop
             last = r if False else None
             log(f"ssh attempt {attempt + 1} failed: {type(exc).__name__}")
             time.sleep(10)
@@ -256,6 +256,33 @@ def publish_status(text):
     return url[0] if url and url[0].startswith("http") else "(upload failed)"
 
 
+B1_TOTAL = 9
+B2_DONE_FILES = ("seed_aggregate.json", "stats_pair_best_qwen.json")
+
+
+def should_launch_b2(done: int, launched_b2: bool, b1_only: bool) -> bool:
+    """B1 -> B2 handoff decision (spec §13 phase 1 -> phase 2).
+
+    Launch only when all 9 sweep runs have metrics.json, B2 has not already
+    been launched, and the operator did not request --b1-only.
+    """
+    return done >= B1_TOTAL and not launched_b2 and not b1_only
+
+
+def b2_is_complete(present_files: int) -> bool:
+    """True when both B3 statistics artifacts exist on the runtime."""
+    return present_files >= len(B2_DONE_FILES)
+
+
+def runner_needs_relaunch(done: int, launched_b2: bool, alive: bool) -> bool:
+    """Relaunch the B1 runner only if work remains and it is not running.
+
+    Guards against launching a duplicate while the runner is alive, and
+    against relaunching after B1 is finished (B2 owns the GPU by then).
+    """
+    return (not alive) and done < B1_TOTAL and not launched_b2
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--retry", type=int, default=180, help="seconds between attempts")
@@ -295,8 +322,8 @@ def main():
             else:
                 # session survived but the runner may have died (OOM, crash)
                 done_now, _, _, _ = remote_state()
-                if done_now < 9 and not launched_b2 and not runner_alive():
-                    log("session alive but B1 runner is gone â€” relaunching")
+                if runner_needs_relaunch(done_now, launched_b2, runner_alive()):
+                    log("session alive but B1 runner is gone - relaunching")
                     ssh(f"cd /content/bitnet_v2 && setsid nohup python -u "
                         f"notebooks/b1_local_runner.py </dev/null "
                         f">> /content/runs/b1_batch.log 2>&1 & sleep 2; echo RELAUNCHED")
@@ -320,24 +347,24 @@ def main():
             url = publish_status(status)
             log(f"progress {done}/9 | {loss} | status: {url}")
 
-            if done >= 9 and not launched_b2:
-                if args.b1_only:
-                    log("B1 complete (--b1-only) â€” stopping")
-                    return 0
+            if should_launch_b2(done, launched_b2, args.b1_only):
                 ssh("cd /content/bitnet_v2 && setsid nohup python -u "
                     "notebooks/b2_pipeline.py --stage all </dev/null "
                     "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
                 launched_b2 = True
                 log("B2 pipeline launched")
+            elif done >= B1_TOTAL and args.b1_only:
+                log("B1 complete (--b1-only) - stopping")
+                return 0
 
             if launched_b2 and b2 and int(b2) > 0:
                 r = ssh("ls /content/results/b2/seed_aggregate.json "
                         "/content/results/b2/stats_pair_best_qwen.json 2>/dev/null | wc -l")
-                if (r.stdout or "").strip().strip("0"):
-                    log("B2 statistics present â€” supervisor done")
+                if b2_is_complete(int((r.stdout or "0").strip() or 0)):
+                    log("B2 statistics present - supervisor done")
                     mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
                     return 0
-        except Exception as exc:  # noqa: BLE001 â€” never die unattended
+        except Exception as exc:  # noqa: BLE001 — never die unattended
             log(f"iteration error (continuing): {type(exc).__name__}: {exc}")
 
         time.sleep(args.poll)
