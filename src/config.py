@@ -116,7 +116,12 @@ MULTI_SEED = [42, 123, 456]
 # Logging
 # =============================================================================
 LOGGING_STEPS = 10
-SAVE_STRATEGY = "epoch"
+# E24: checkpoint every 100 optimizer steps (~11 min at 6.3 s/step on L4)
+# instead of only at epoch end. Colab reclaimed the runtime mid-epoch and
+# cost 11 min of training because no checkpoint existed yet.
+SAVE_STRATEGY = "steps"
+SAVE_STEPS = 100
+SAVE_TOTAL_LIMIT = 3
 
 # =============================================================================
 # Metrics Schema (every run must record these)
