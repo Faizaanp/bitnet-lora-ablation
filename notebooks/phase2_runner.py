@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Phase-2 orchestrator: engine matrix (C), energy (E), adapter-kernel gap (A).
+
+Spec §6/§7/§8. Runs on the runtime after B1/B2 finish, using the completed
+checkpoints. Design constraints learned the hard way:
+
+  * Refuses to start while any training is active — GPU contention both slows
+    training and corrupts throughput measurements (findings-v2 E6).
+  * Skips each artifact that already exists, so a reclaim mid-phase resumes
+    rather than re-benchmarking (E24).
+  * Only plans paths that can actually run: `llama.cpp` needs a TQ2_0 GGUF and
+    the binary; if absent the path is recorded as unavailable rather than
+    silently omitted from the table (spec §12 fallback).
+  * Every number written carries its engine, checkpoint and n.
+
+Usage (on the runtime):
+    python -u notebooks/phase2_runner.py --stage all
+    python -u notebooks/phase2_runner.py --stage plan      # what would run
+"""
+import argparse
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+
+REPO = "/content/bitnet_v2"
+DATA = "/content/data"
+DB = "/content/spider/database"
+RUNS = "/content/runs"
+RES = "/content/results"
+LLAMA_BIN = "/content/qvac-fabric-llm.cpp/build/bin/llama-cli"
+GGUF = "/content/drive/MyDrive/bitnet_v2/models/bitnet.tq2_0.gguf"
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def training_active():
+    """Any training/eval process running? (bracket pattern: no self-match.)"""
+    for pat in ("[b]1_local_runner", "[b]2_pipeline", "[t]rain_bitnet",
+                "[t]rain_qwen"):
+        if subprocess.run(f"pgrep -f '{pat}'", shell=True,
+                          capture_output=True).returncode == 0:
+            return True
+    return False
+
+
+def best_checkpoint(run_label):
+    """Highest-EX epoch checkpoint (spec §5.2), else final/."""
+    d = os.path.join(RUNS, run_label)
+    hist = os.path.join(d, "eval_history.json")
+    if os.path.isfile(hist):
+        try:
+            rows = json.load(open(hist))
+            best = max(rows, key=lambda h: h.get("val_ex", -1))
+            cand = os.path.join(d, f"checkpoint_epoch{best.get('epoch')}")
+            if os.path.isdir(cand):
+                return cand
+        except Exception:  # noqa: BLE001
+            pass
+    return os.path.join(d, "final")
+
+
+def plan():
+    """Which paths are runnable now, and why."""
+    bitnet_ckpt = best_checkpoint("bitnet_r4_attn_lr1e4")
+    if not os.path.isdir(bitnet_ckpt):
+        bitnet_ckpt = best_checkpoint("bitnet_r4_all_lr1e4")
+    qwen_ckpt = best_checkpoint("qwen_4bit_seed42")
+
+    p = {
+        "bitnet_checkpoint": bitnet_ckpt if os.path.isdir(bitnet_ckpt) else None,
+        "qwen_checkpoint": qwen_ckpt if os.path.isdir(qwen_ckpt) else None,
+        "llamacpp_binary": LLAMA_BIN if os.path.isfile(LLAMA_BIN) else None,
+        "gguf": GGUF if os.path.isfile(GGUF) else None,
+        "paths": [],
+    }
+    if p["bitnet_checkpoint"]:
+        p["paths"] += ["hf_eager_bitnet", "hf_compile_bitnet"]
+    if p["qwen_checkpoint"]:
+        p["paths"] += ["hf_eager_qwen"]
+    if p["bitnet_checkpoint"] and p["llamacpp_binary"] and p["gguf"]:
+        p["paths"].append("llamacpp_bitnet")
+    p["adapter_gap"] = bool(p["bitnet_checkpoint"])
+    p["blocked_by_training"] = training_active()
+    return p
+
+
+def run(cmd, timeout=None):
+    log(f"\n$ {' '.join(cmd)}")
+    t0 = time.time()
+    proc = subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+    for line in proc.stdout:
+        print("  " + line.rstrip(), flush=True)
+    rc = proc.wait()
+    log(f"  rc={rc} in {(time.time()-t0)/60:.1f} min")
+    return rc
+
+
+def stage_engines(p):
+    """C: benchmark each runnable path (idempotent per artifact)."""
+    os.makedirs(RES, exist_ok=True)
+    jobs = []
+    if p["bitnet_checkpoint"]:
+        jobs.append(("hf_eager", "bitnet", p["bitnet_checkpoint"]))
+        jobs.append(("hf_compile", "bitnet", p["bitnet_checkpoint"]))
+    if p["qwen_checkpoint"]:
+        jobs.append(("hf_eager", "qwen_4bit", p["qwen_checkpoint"]))
+    for path, mt, ckpt in jobs:
+        out = os.path.join(RES, f"benchmark_{path}_{mt}.json")
+        if os.path.isfile(out):
+            log(f"[skip] {out} exists")
+            continue
+        cmd = [sys.executable, "-u", "src/benchmark_engines.py",
+               "--model_type", mt, "--checkpoint_dir", ckpt,
+               "--data_dir", DATA, "--spider_db_dir", DB,
+               "--output_dir", RES, "--n", "200", "--warmup", "3",
+               "--path", path]
+        run(cmd)
+
+    if p["llamacpp_bitnet"]:
+        out = os.path.join(RES, "benchmark_llamacpp_bitnet.json")
+        if not os.path.isfile(out):
+            run([sys.executable, "-u", "src/benchmark_engines.py",
+                 "--model_type", "bitnet", "--checkpoint_dir",
+                 p["bitnet_checkpoint"], "--data_dir", DATA,
+                 "--output_dir", RES, "--n", "200", "--warmup", "3",
+                 "--path", "llamacpp", "--engine_binary", p["llamacpp_binary"],
+                 "--gguf", p["gguf"]])
+    else:
+        log("[unavailable] llamacpp path: no TQ2_0 GGUF/binary on this runtime "
+            "(spec §12 fallback — record explicitly, do not omit)")
+
+
+def stage_adapter_gap(p):
+    """A: analytic merge-collapse statistics for the fine-tuned adapter."""
+    if not p["bitnet_checkpoint"]:
+        log("[skip] adapter gap: no checkpoint")
+        return
+    out = os.path.join(RES, "adapter_gap.json")
+    if os.path.isfile(out):
+        log(f"[skip] {out} exists")
+        return
+    run([sys.executable, "-u", "src/adapter_gap.py",
+         "--adapter_dir", p["bitnet_checkpoint"], "--out", out])
+
+
+def main():
+    # Allow `colab exec` (which invokes the file with the kernel's own argv)
+    # to drive stages:  --env ARGS="--stage plan"
+    if os.environ.get("ARGS"):
+        import shlex
+        sys.argv = [sys.argv[0]] + shlex.split(os.environ["ARGS"])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stage", default="all",
+                    choices=["plan", "engines", "gap", "all"])
+    ap.add_argument("--force", action="store_true",
+                    help="run even if training is active (numbers will be tainted)")
+    args = ap.parse_args()
+
+    p = plan()
+    log("PLAN:\n" + json.dumps(p, indent=2))
+    if args.stage == "plan":
+        return 0
+    if p["blocked_by_training"] and not args.force:
+        log("\n[refused] training is active — benchmarking now would both slow "
+            "training and produce misleading throughput. Re-run when idle.")
+        return 2
+
+    if args.stage in ("engines", "all"):
+        stage_engines(p)
+    if args.stage in ("gap", "all"):
+        stage_adapter_gap(p)
+    log("\nPhase-2 stage complete")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
