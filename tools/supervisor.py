@@ -163,6 +163,34 @@ def mirror_weights():
     return got
 
 
+def pack_checkpoint(ckpt_dir, out_tgz=None):
+    """Tar one checkpoint directory for transfer (pure local I/O, testable).
+
+    Returns the tarball path. The archive root is the checkpoint's own name so
+    the remote side can simply `tar xzf` inside the run directory, which is
+    what `restore_weights` does.
+    """
+    import tarfile
+    ckpt_dir = Path(ckpt_dir)
+    out = Path(out_tgz) if out_tgz else ckpt_dir.parent / f"{ckpt_dir.name}.tgz"
+    with tarfile.open(out, "w:gz") as t:
+        t.add(str(ckpt_dir), arcname=ckpt_dir.name)
+    return out
+
+
+def newest_local_checkpoint(label_dir):
+    """Highest numeric checkpoint-* inside a mirrored run directory."""
+    label_dir = Path(label_dir)
+    if not label_dir.is_dir():
+        return None
+    ckpts = [d for d in label_dir.iterdir()
+             if d.is_dir() and d.name.startswith("checkpoint-")
+             and d.name.split("-")[-1].isdigit()]
+    if not ckpts:
+        return None
+    return sorted(ckpts, key=lambda p: int(p.name.split("-")[-1]))[-1]
+
+
 def restore_weights():
     """After a reclaim: push mirrored checkpoints back so --resume works."""
     src_root = LOCAL_RUNS / "_weights"
@@ -171,16 +199,10 @@ def restore_weights():
     for label_dir in sorted(src_root.iterdir()):
         if not label_dir.is_dir():
             continue
-        ckpts = sorted([d for d in label_dir.iterdir()
-                        if d.is_dir() and d.name.startswith("checkpoint-")],
-                       key=lambda p: int(p.name.split("-")[-1]))
-        if not ckpts:
+        newest = newest_local_checkpoint(label_dir)
+        if newest is None:
             continue
-        newest = ckpts[-1]
-        local_tgz = label_dir / f"{newest.name}.tgz"
-        import tarfile
-        with tarfile.open(local_tgz, "w:gz") as t:
-            t.add(str(newest), arcname=newest.name)
+        local_tgz = pack_checkpoint(newest)
         ssh(f"mkdir -p /content/runs/{label_dir.name}", timeout=300)
         rr = run(["scp",
                   "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
@@ -193,6 +215,9 @@ def restore_weights():
             ssh(f"cd /content/runs/{label_dir.name} && tar xzf {newest.name}.tgz && "
                 f"rm -f {newest.name}.tgz", timeout=600)
             log(f"restored {label_dir.name}/{newest.name}")
+        else:
+            log(f"[warn] restore scp failed for {label_dir.name}/{newest.name} "
+                f"(rc={rr.returncode})")
     # strip stale log so resume output is attributable to this run
     ssh("mv -f /content/runs/b1_batch.log /content/runs/b1_batch.prev.log "
         "2>/dev/null || true", timeout=120)

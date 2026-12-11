@@ -81,3 +81,54 @@ class TestB1Total:
         runner = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runner)
         assert sup.B1_TOTAL == len(runner.SWEEP)
+
+
+class TestCheckpointRestoreRoundTrip:
+    """The reclaim path is what protects ~40 h of runs; its local half must be
+    proven to round-trip byte-for-byte before it is ever needed (E31)."""
+
+    def test_pack_then_extract_preserves_files(self, tmp_path):
+        import tarfile
+        ckpt = tmp_path / "bitnet_r4_all_lr1e4" / "checkpoint-2100"
+        (ckpt / "nested").mkdir(parents=True)
+        (ckpt / "adapter_config.json").write_text('{"r": 4}')
+        (ckpt / "adapter_model.safetensors").write_bytes(b"\x00\x01\x02")
+        (ckpt / "nested" / "trainer_state.json").write_text('{"step": 2100}')
+
+        tgz = sup.pack_checkpoint(ckpt)
+        assert tgz.exists()
+
+        dest = tmp_path / "restored"
+        dest.mkdir()
+        with tarfile.open(tgz) as t:
+            try:
+                t.extractall(dest, filter="data")
+            except TypeError:      # Python 3.11
+                t.extractall(dest)
+        root = dest / "checkpoint-2100"
+        assert (root / "adapter_config.json").read_text() == '{"r": 4}'
+        assert (root / "adapter_model.safetensors").read_bytes() == b"\x00\x01\x02"
+        assert (root / "nested" / "trainer_state.json").read_text() == '{"step": 2100}'
+
+    def test_archive_root_is_the_checkpoint_name(self, tmp_path):
+        import tarfile
+        ckpt = tmp_path / "run" / "checkpoint-100"
+        ckpt.mkdir(parents=True)
+        (ckpt / "x.json").write_text("{}")
+        tgz = sup.pack_checkpoint(ckpt)
+        with tarfile.open(tgz) as t:
+            names = t.getnames()
+        assert all(n == "checkpoint-100" or n.startswith("checkpoint-100/")
+                   for n in names), names
+
+    def test_newest_local_checkpoint_is_numeric(self, tmp_path):
+        d = tmp_path / "run"
+        for name in ("checkpoint-100", "checkpoint-1000", "checkpoint-200",
+                     "checkpoint_epoch3"):
+            (d / name).mkdir(parents=True)
+        assert sup.newest_local_checkpoint(d).name == "checkpoint-1000"
+
+    def test_newest_local_checkpoint_none_when_empty(self, tmp_path):
+        d = tmp_path / "run"
+        d.mkdir()
+        assert sup.newest_local_checkpoint(d) is None
