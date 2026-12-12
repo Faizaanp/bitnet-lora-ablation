@@ -211,10 +211,13 @@ exist.
    expected savings and their numerical risk are documented for replication.
 5. **Long runs are subject to runtime reclamation.** Checkpoints are written
    every 100 optimizer steps and adapter weights are mirrored off-host; runs
-   resume with `--resume`. One ~13 h outage cost a partial run, which was
-   restarted from scratch (its stale validation entry was replaced, not
-   retained). Runs that were already complete are restored from the local
-   artifact mirror and are never repeated.
+   resume with `--resume`. This has occurred: a ~13 h outage killed the driver
+   process and the runtime, costing ~17 compute units and ~2.5 h of one
+   in-flight run, which was restarted from scratch. Runs that were already
+   complete were restored from the local artifact mirror and were **not**
+   repeated; the restarted run's stale validation entry was replaced rather
+   than retained. Total budget consumed to date and remaining balance are
+   tracked in `docs/findings-v2.md`.
 6. **LoRA only.** Ternary-native adapters (BitLoRA, low-rank ternary
    adaptation) are discussed as related work, not trained as baselines.
 7. **Engine and energy coverage is partial by construction.** CPU ternary
@@ -231,12 +234,18 @@ exist.
 
 - *Replication of prior ablations.* The v1 study concluded that rank 4 is
   optimal and that larger adapters overfit the ternary manifold. In the v2
-  selection sample at matched epochs, rank 8 leads rank 4 at every epoch
-  (+4, +8, +7 points) and at best epoch (+8). This is **preliminary** (one seed,
-  n=100, one module set) and is the specific hypothesis the three-seed finalist
-  stage tests. Both v1 and v2 select the best epoch rather than the final
-  checkpoint; in both v2 runs the best epoch was 2 of 3, so final-checkpoint
-  selection would have penalised both.
+  selection sample the ordering reverses: rank 8 leads rank 4 at **every**
+  epoch of the three-epoch schedule (36.0 vs 32.0 at epoch 1; 48.0 vs 40.0 at
+  epoch 2; 44.0 vs 37.0 at epoch 3), i.e. +4, +8, +7 points, and +8 at the
+  selected epoch. This is **preliminary** — one seed, n=100, all-modules only,
+  and a single pair of configurations — and it is precisely the hypothesis the
+  three-seed finalist stage tests. Note also that **both** v2 runs peak at
+  epoch 2 of 3, so selecting the final checkpoint (v1's implicit behaviour)
+  would have penalised both, independently of rank.
+- *One run per sweep cell.* The nine sweep configurations are trained with a
+  single seed (42) because they exist to select a hyperparameter set, not to
+  support a claim about seed variance; only the finalists are trained with
+  three seeds {42, 123, 456} and reported with standard deviations.
 - *Hardware and stack change.* v1 ran on Tesla T4 with compilation disabled by
   hardware; v2 runs on L4 with the standard PyTorch path. Absolute numbers are
   therefore not directly comparable across versions, and the paper reports them

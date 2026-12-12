@@ -111,6 +111,22 @@ dev-eval-lossless, NOT data-lossless.
 
 ## 5. Results So Far (append as they land)
 
+### B1 progress — 2026-12-12 19:55
+
+Two of nine sweep runs complete; run 3 (`r16_all_lr1e4`) at 352/2100.
+
+| config | ep 1 | ep 2 | ep 3 | best (epoch) |
+|---|---|---|---|---|
+| r4 / all | 32.0% | 40.0% | 37.0% | 40.0 (2) |
+| r8 / all | 36.0% | **48.0%** | 44.0% | **48.0 (2)** |
+
+**Rank ordering reverses v1 at every epoch** (+4, +8, +7). Preliminary: one
+seed, n=100, all-modules only. The 3-seed finalist stage decides it. Note both
+runs peak at epoch 2, so v1's likely use of the final checkpoint is itself a
+confound.
+
+Compute: **390.95 CU remaining**, burn 2.73 CU/h, ~5.0 h/run observed.
+
 ### B1 run 1 COMPLETE — 2026-12-11 23:04
 
 `bitnet_r4_all_lr1e4` (rank 4, all modules, lr 1e-4, seed 42) finished all three
