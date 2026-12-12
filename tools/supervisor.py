@@ -109,13 +109,23 @@ def try_allocate(accelerator="L4", timeout=240):
 def provision():
     """Push everything and run the idempotent setup script."""
     zip_path = REPO / "conferencepaper.zip"
-    for local, remote in [
+    # Helper scripts must be present on the runtime: without remote_weights.sh
+    # the weight mirror fails silently (rc=127) and a reclaim loses the
+    # in-flight run. Observed 2026-12-12 (E35).
+    helpers = [
         (zip_path, "/content/conferencepaper.zip"),
         (REPO / "tools" / "setup_runtime.sh", "/content/setup_runtime.sh"),
+        (REPO / "tools" / "remote_weights.sh", "/content/remote_weights.sh"),
+        (REPO / "tools" / "remote_snapshot.sh", "/content/remote_snapshot.sh"),
         (KAGGLE, "/content/kaggle.json"),
-    ]:
+    ]
+    for local, remote in helpers:
         if local.exists():
             scp(local, remote)
+        else:
+            log(f"[warn] helper missing locally: {local}")
+    ssh("chmod +x /content/remote_weights.sh /content/remote_snapshot.sh "
+        "2>/dev/null || true", timeout=120)
     r = ssh("bash /content/setup_runtime.sh 2>&1 | tail -6", timeout=1800)
     tail = (r.stdout or r.stderr or "").strip().splitlines()[-4:]
     log("provision: " + " | ".join(tail))
