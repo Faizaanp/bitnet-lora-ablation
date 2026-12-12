@@ -31,7 +31,19 @@ DB = "/content/spider/database"
 RUNS = "/content/runs"
 RES = "/content/results"
 LLAMA_BIN = "/content/qvac-fabric-llm.cpp/build/bin/llama-cli"
-GGUF = "/content/drive/MyDrive/bitnet_v2/models/bitnet.tq2_0.gguf"
+# The GGUF may live on local disk (tools/provision_llamacpp.sh) or on Drive from
+# earlier sessions. Check both rather than assuming one (E36).
+GGUF_CANDIDATES = [
+    "/content/models/bitnet.tq2_0.gguf",
+    "/content/drive/MyDrive/bitnet_v2/models/bitnet.tq2_0.gguf",
+]
+
+
+def find_gguf():
+    for p in GGUF_CANDIDATES:
+        if os.path.isfile(p):
+            return p
+    return None
 
 
 def log(msg):
@@ -75,7 +87,7 @@ def plan():
         "bitnet_checkpoint": bitnet_ckpt if os.path.isdir(bitnet_ckpt) else None,
         "qwen_checkpoint": qwen_ckpt if os.path.isdir(qwen_ckpt) else None,
         "llamacpp_binary": LLAMA_BIN if os.path.isfile(LLAMA_BIN) else None,
-        "gguf": GGUF if os.path.isfile(GGUF) else None,
+        "gguf": find_gguf(),
         "paths": [],
     }
     if p["bitnet_checkpoint"]:

@@ -63,7 +63,7 @@ class TestPlan:
         mk_run(tmp_path, "qwen_4bit_seed42")
         monkeypatch.setattr(p2, "RUNS", str(tmp_path))
         monkeypatch.setattr(p2, "LLAMA_BIN", str(tmp_path / "nope"))
-        monkeypatch.setattr(p2, "GGUF", str(tmp_path / "nope.gguf"))
+        monkeypatch.setattr(p2, "GGUF_CANDIDATES", [str(tmp_path / "nope.gguf")])
         monkeypatch.setattr(p2, "training_active", lambda: False)
         p = p2.plan()
         assert "hf_eager_bitnet" in p["paths"]
@@ -81,14 +81,14 @@ class TestPlan:
         gguf.write_text("")
         monkeypatch.setattr(p2, "RUNS", str(tmp_path))
         monkeypatch.setattr(p2, "LLAMA_BIN", str(binp))
-        monkeypatch.setattr(p2, "GGUF", str(gguf))
+        monkeypatch.setattr(p2, "GGUF_CANDIDATES", [str(gguf)])
         monkeypatch.setattr(p2, "training_active", lambda: False)
         assert "llamacpp_bitnet" in p2.plan()["paths"]
 
     def test_nothing_runnable_without_checkpoints(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p2, "RUNS", str(tmp_path))
         monkeypatch.setattr(p2, "LLAMA_BIN", str(tmp_path / "no"))
-        monkeypatch.setattr(p2, "GGUF", str(tmp_path / "no.gguf"))
+        monkeypatch.setattr(p2, "GGUF_CANDIDATES", [str(tmp_path / "no.gguf")])
         monkeypatch.setattr(p2, "training_active", lambda: False)
         p = p2.plan()
         assert p["paths"] == []
@@ -97,7 +97,7 @@ class TestPlan:
     def test_reports_training_active(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p2, "RUNS", str(tmp_path))
         monkeypatch.setattr(p2, "LLAMA_BIN", str(tmp_path / "no"))
-        monkeypatch.setattr(p2, "GGUF", str(tmp_path / "no.gguf"))
+        monkeypatch.setattr(p2, "GGUF_CANDIDATES", [str(tmp_path / "no.gguf")])
         monkeypatch.setattr(p2, "training_active", lambda: True)
         assert p2.plan()["blocked_by_training"] is True
 
