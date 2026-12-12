@@ -187,10 +187,63 @@ exist.
 
 ## 5. Limitations
 
-Single task family for the primary claim (multi-task transfer is tested
-separately); one GPU class (L4) for GPU paths, with CPU paths measured on the
-same host class; Spider's difficulty labels are heuristic in this release;
-LoRA only — ternary-native adapters are related work, not baselines we train.
+**Protocol deviations that a reader must know (recorded as they happened):**
+
+1. **Effective batch is 8, not 16.** The design document specifies 16; the
+   implemented and executed value is `micro-batch 1 × grad-accum 8 × 1 GPU = 8`.
+   Every run's `metrics.json` records the executed value. The paper states 8.
+2. **Per-epoch validation EX uses a single 100-example locked sample**
+   (`val_sample_100.jsonl`, seed 42) for hyperparameter selection, while all
+   reported accuracy comes from the full dev split (n=1034) with three seeds.
+   Selection evidence is labelled as such throughout and is never mixed with
+   reported numbers.
+3. **Spider's difficulty labels are heuristic in this release.** The dataset
+   ships no gold difficulty annotations, so all difficulty-stratified tables
+   come from a documented `classify_difficulty` heuristic and are reported as
+   estimates. The locked sample is therefore a seeded draw, not a stratified
+   one; `data_audit.json` records `stratified: false`.
+4. **Training configuration was held fixed across the nine sweep runs.** A
+   measured throughput analysis (`docs/optimization-research.md`) identifies
+   levers worth 20–45% (disabling gradient checkpointing, micro-batch 2×4,
+   batched validation decoding), but none was applied mid-sweep because runs 1–2
+   were already trained and a mid-ablation change would make the ranking depend
+   on a disclosure argument rather than identical settings. The levers, their
+   expected savings and their numerical risk are documented for replication.
+5. **Long runs are subject to runtime reclamation.** Checkpoints are written
+   every 100 optimizer steps and adapter weights are mirrored off-host; runs
+   resume with `--resume`. One ~13 h outage cost a partial run, which was
+   restarted from scratch (its stale validation entry was replaced, not
+   retained). Runs that were already complete are restored from the local
+   artifact mirror and are never repeated.
+6. **LoRA only.** Ternary-native adapters (BitLoRA, low-rank ternary
+   adaptation) are discussed as related work, not trained as baselines.
+7. **Engine and energy coverage is partial by construction.** CPU ternary
+   paths are benchmarked at a 1024-token context, which is lossless for this
+   evaluation set (dev P99 prompt = 890 tokens) but not for the training split.
+   CPU energy is not measurable on the host and is reported as unavailable
+   rather than estimated.
+8. **The adapter–kernel gap protocol measures four escape paths**, not all
+   possible deployment strategies; in particular it does not evaluate a
+   ternary-native adapter merged into the ternary base, which is a different
+   research direction.
+
+**Threats to validity specific to this study:**
+
+- *Replication of prior ablations.* The v1 study concluded that rank 4 is
+  optimal and that larger adapters overfit the ternary manifold. In the v2
+  selection sample at matched epochs, rank 8 leads rank 4 at every epoch
+  (+4, +8, +7 points) and at best epoch (+8). This is **preliminary** (one seed,
+  n=100, one module set) and is the specific hypothesis the three-seed finalist
+  stage tests. Both v1 and v2 select the best epoch rather than the final
+  checkpoint; in both v2 runs the best epoch was 2 of 3, so final-checkpoint
+  selection would have penalised both.
+- *Hardware and stack change.* v1 ran on Tesla T4 with compilation disabled by
+  hardware; v2 runs on L4 with the standard PyTorch path. Absolute numbers are
+  therefore not directly comparable across versions, and the paper reports them
+  separately with their hardware.
+- *Statistical power.* With n=1034 dev examples, a paired test can resolve
+  differences of roughly 2–3 points at conventional significance; smaller
+  differences are reported with confidence intervals rather than as findings.
 
 ## 6. Reproducibility
 
