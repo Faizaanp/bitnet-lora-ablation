@@ -1,0 +1,106 @@
+"""Tests for the Phase-3 orchestrator (notebooks/phase3_runner.py).
+
+Phase-3 reuses the Spider trainers unchanged, which imposes a file-layout
+contract (E33). These pin that contract and the job naming, so the phase
+cannot silently train on the wrong split.
+"""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def load():
+    spec = importlib.util.spec_from_file_location(
+        "phase3", REPO / "notebooks" / "phase3_runner.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+p3 = load()
+
+
+def write_task(tmp_path, task, n=40):
+    cfg = p3.TASKS[task]
+    rows = [{"prompt": f"p{i}", "text": f"p{i}x", "gold": f"g{i}",
+             "input_text": f"i{i}", "task": task} for i in range(n)]
+    with open(tmp_path / cfg["train"], "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r) + "\n")
+    return rows
+
+
+class TestBuildTaskSplits:
+    def test_writes_trainer_filenames(self, tmp_path):
+        write_task(tmp_path, "extraction")
+        info = p3.build_task_splits("extraction", str(tmp_path))
+        d = Path(info["dir"])
+        assert (d / "spider_train.jsonl").is_file()
+        assert (d / "spider_val.jsonl").is_file()
+        assert info["train"] + info["val"] == 40
+
+    def test_split_is_ten_percent_and_nonempty(self, tmp_path):
+        write_task(tmp_path, "classification", n=100)
+        info = p3.build_task_splits("classification", str(tmp_path))
+        assert info["val"] == 10 and info["train"] == 90
+
+    def test_deterministic_for_same_seed(self, tmp_path):
+        write_task(tmp_path, "extraction")
+        a = p3.build_task_splits("extraction", str(tmp_path))
+        train_a = (Path(a["dir"]) / "spider_train.jsonl").read_text()
+        b = p3.build_task_splits("extraction", str(tmp_path))
+        train_b = (Path(b["dir"]) / "spider_train.jsonl").read_text()
+        assert train_a == train_b
+
+    def test_missing_source_returns_none(self, tmp_path):
+        assert p3.build_task_splits("extraction", str(tmp_path)) is None
+
+    def test_no_example_is_lost(self, tmp_path):
+        write_task(tmp_path, "extraction", n=33)
+        info = p3.build_task_splits("extraction", str(tmp_path))
+        d = Path(info["dir"])
+        total = sum(1 for n in ("spider_train.jsonl", "spider_val.jsonl")
+                    for line in (d / n).read_text().splitlines() if line.strip())
+        assert total == 33
+
+
+class TestPlan:
+    def test_sixteen_seed42_jobs(self, monkeypatch):
+        monkeypatch.setattr(p3, "training_active", lambda: False)
+        p = p3.plan()
+        assert p["n_jobs_seed42"] == len(p3.TASKS) * len(p3.MODELS) * len(p3.GRID)
+
+    def test_reports_blocked_when_training_active(self, monkeypatch):
+        monkeypatch.setattr(p3, "training_active", lambda: True)
+        assert p3.plan()["blocked_by_training"] is True
+
+    def test_job_dir_is_unique_per_configuration(self):
+        seen = set()
+        for task in p3.TASKS:
+            for model in p3.MODELS:
+                for rank, mods in p3.GRID:
+                    d = p3.job_dir(task, model, rank, mods, 42)
+                    assert d not in seen
+                    seen.add(d)
+        assert len(seen) == 16
+
+
+class TestGuards:
+    def test_refuses_during_training(self, monkeypatch, capsys):
+        monkeypatch.setattr(p3, "plan", lambda: {"blocked_by_training": True})
+        monkeypatch.setattr(p3.sys, "argv", ["p3", "--stage", "train"])
+        assert p3.main() == 2
+        assert "refused" in capsys.readouterr().out.lower()
+
+    def test_plan_stage_is_read_only(self, monkeypatch):
+        monkeypatch.setattr(p3, "plan", lambda: {"blocked_by_training": False})
+        monkeypatch.setattr(p3.sys, "argv", ["p3", "--stage", "plan"])
+        assert p3.main() == 0
+
+    def test_task_response_template_differs_from_spider(self):
+        import config as cfg
+        for task, c in p3.TASKS.items():
+            assert c["response_template"] != cfg.RESPONSE_TEMPLATE, task

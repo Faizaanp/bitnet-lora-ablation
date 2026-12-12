@@ -295,32 +295,40 @@ def train(args):
     loss_callback = LossCallback()
 
     # v2: locked sample + LIVE db map for per-epoch val-EX (spec 5.1; E17 B5).
-    sample = build_sample(args.data_dir)
-    db_map = build_db_map(args.spider_db_dir)
-    unresolved = sorted({ex["db_id"] for ex in sample if not db_map.get(ex["db_id"])})
-    if unresolved:
-        raise RuntimeError(
-            f"{len(unresolved)} sample db_ids have no sqlite under "
-            f"{args.spider_db_dir}: {unresolved[:5]}{'...' if len(unresolved) > 5 else ''}"
+    # E33: Phase-3 task dirs have no Spider-style locked sample; the
+    # per-epoch EX callback is Spider-specific. Build it only when the
+    # sample exists; task-specific evaluation runs separately.
+    _sample_path = os.path.join(args.data_dir, "val_sample_100.jsonl")
+    ex_callback = None
+    if os.path.isfile(_sample_path):
+        sample = build_sample(args.data_dir)
+        db_map = build_db_map(args.spider_db_dir)
+        unresolved = sorted({ex["db_id"] for ex in sample if not db_map.get(ex["db_id"])})
+        if unresolved:
+            raise RuntimeError(
+                f"{len(unresolved)} sample db_ids have no sqlite under "
+                f"{args.spider_db_dir}: {unresolved[:5]}{'...' if len(unresolved) > 5 else ''}"
+            )
+        sample_meta = {
+            "sample_file": "val_sample_100.jsonl",
+            "sample_size": len(sample),
+            "sample_seed": run_config.get("sample_manifest_seed"),
+            "model_type": "qwen_4bit",
+            "model_revision": model_revision,
+            "db_dir": args.spider_db_dir,
+        }
+        ex_callback = EpochEXCallback(
+            tokenizer=tokenizer, sample=sample, db_map=db_map,
+            output_dir=args.output_dir, sample_meta=sample_meta,
         )
-    sample_meta = {
-        "sample_file": "val_sample_100.jsonl",
-        "sample_size": len(sample),
-        "sample_seed": run_config.get("sample_manifest_seed"),
-        "model_type": "qwen_4bit",
-        "model_revision": model_revision,
-        "db_dir": args.spider_db_dir,
-    }
-    ex_callback = EpochEXCallback(
-        tokenizer=tokenizer, sample=sample, db_map=db_map,
-        output_dir=args.output_dir, sample_meta=sample_meta,
-    )
+    else:
+        print("  [info] no val_sample_100.jsonl - per-epoch EX disabled")
 
     trainer = Trainer(
         model=model, args=training_args,
         train_dataset=train_dataset, eval_dataset=val_dataset,
         data_collator=data_collator, processing_class=tokenizer,  # E17 M7
-        callbacks=[loss_callback, ex_callback],
+        callbacks=[c for c in (loss_callback, ex_callback) if c is not None],
     )
 
     world_size = training_args.world_size
@@ -388,7 +396,7 @@ def train(args):
         "trainable_pct": round(trainable_pct, 4),
         "final_train_loss": round(train_result.training_loss, 6),
         "final_val_loss": round(val_metrics.get("eval_loss", 0), 6),
-        "val_ex_history": ex_callback.history,
+        "val_ex_history": ex_callback.history if ex_callback else [],
         "model_revision": model_revision,
         "alpha_effective": alpha,
         "engine": "eager",
