@@ -238,3 +238,39 @@ obtainable. Nothing is lost — the pipeline is idempotent and resumable.
 | 2026-11-06 | Phase-0 pilot (prep + smokes + TQ convert + model download) | — | ~15–20 |
 | 2026-12-11 | SSH bring-up: 3 runtime creations, 1 partial run (11 min, reclaimed), Spider DL | ~3 | ~3 (428.27 → 428.27; rate spikes only while sessions live) |
 | | | **remaining** | **428.27** |
+
+---
+
+## 8. Stop / resume record (2026-12-12, user request)
+
+Training was stopped on request. Nothing was lost that existed at the time:
+
+| Run | State on stop | Preserved where |
+|---|---|---|
+| `bitnet_r4_all_lr1e4` | COMPLETE (val_ex 32/40/37) | `checkpoint-2100` (21.7 MB) + json, local mirror |
+| `bitnet_r8_all_lr1e4` | COMPLETE (val_ex 36/48/44) | `checkpoint-1300` (43.3 MB) + json, local mirror |
+| `bitnet_r16_all_lr1e4` | INTERRUPTED at step ~660/2100 | `checkpoint-300/400/500/600` (86.6 MB each), local mirror |
+
+- Runtime adapters for r4/r8 had already been pruned on the box; the local
+  weight mirror held them, which is why the download worked. r16 checkpoints
+  were pulled in the same pass.
+- Integrity: bundle sha256 `a6a11dd9...0158` matched on both ends; every
+  `.safetensors` header parses. Per-file hashes: `results/v2/checkpoint_manifest.json`.
+- Session stopped (`colab stop -s bitnet`): 0 sessions, 0.00 CU/h, balance 385.30 CU.
+- Binaries stay out of git (`results/v2/colab_runs/` is ignored); the manifest
+  is the checked-in record.
+
+**Resume procedure**
+
+1. `python tools/supervisor.py --retry 180 --poll 600 --accelerators L4`
+   (allocates a named L4 session, provisions, then restores JSON artifacts).
+2. Restore weights before letting B1 start, so `--resume` sees them:
+   `scp -o "ProxyCommand=colab ssh --proxy-mode -s bitnet" results/v2/colab_runs/_weights/bitnet_r16_all_lr1e4/checkpoint-600 root@colab:/content/runs/bitnet_r16_all_lr1e4/`
+   (same for r4/r8 if a full-dev eval of them is ever needed).
+3. `notebooks/b1_local_runner.py` skips any config whose `metrics.json` exists;
+   r4/r8 are restored as JSON, so only r16 onward re-runs.
+4. r16 resumes at checkpoint-600 (mid-epoch-1). Steps/epoch = 700; the runner
+   logs to `/content/runs/b1_batch.log`.
+
+Cost note: the stop discarded ~1.1 h of r16 progress (6.14 s/it at step 660);
+everything else waits on GPU wall-clock, not on missing artifacts.
