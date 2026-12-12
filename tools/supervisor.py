@@ -50,6 +50,10 @@ def run(args, timeout=900, check=False):
 def log(msg):
     line = f"[{dt.datetime.now().strftime('%H:%M:%S')}] {msg}"
     print(line, flush=True)
+    # Tests exercise pack_artifacts()/plan() and would otherwise append their
+    # synthetic output to the real supervisor log (observed 2026-12-12).
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
     with open(STATUS_FILE.parent / "supervisor.log", "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
