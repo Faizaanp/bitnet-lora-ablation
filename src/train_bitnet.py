@@ -65,6 +65,9 @@ from train_callbacks import EpochEXCallback, build_sample, build_db_map
 # Environment
 # ---------------------------------------------------------------------------
 
+MODEL_ATTN_IMPL = {"value": "unknown"}
+
+
 def get_environment_info():
     """Collect version info for the metrics record."""
     import transformers
@@ -77,6 +80,9 @@ def get_environment_info():
         "peft": peft.__version__,
         "gpu_count": torch.cuda.device_count(),
         "gpu_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "N/A",
+        # provenance: attention backend actually in use (SDPA is the default
+        # for BitNet in transformers >= 5.21; do not confuse with "engine")
+        "attn_implementation": MODEL_ATTN_IMPL["value"],
     }
     try:
         import torchao
@@ -150,6 +156,8 @@ def load_model_and_tokenizer():
         tokenizer.pad_token = tokenizer.eos_token
         model.config.pad_token_id = tokenizer.eos_token_id
     tokenizer.padding_side = "right"
+    MODEL_ATTN_IMPL["value"] = getattr(
+        getattr(model, "config", None), "_attn_implementation", "unknown")
 
     print(f"  Model memory: {torch.cuda.memory_allocated() / 1e9:.2f} GB")
     return model, tokenizer, model_revision
