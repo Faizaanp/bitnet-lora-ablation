@@ -163,6 +163,95 @@ def mirror_weights():
     return got
 
 
+def latest_snapshots(n=5):
+    """Newest timestamped artifact snapshots (newest first)."""
+    if not LOCAL_RUNS.is_dir():
+        return []
+    snaps = [d for d in LOCAL_RUNS.iterdir()
+             if d.is_dir() and re.match(r"\d{8}_\d{6}$", d.name)]
+    return sorted(snaps, key=lambda p: p.name, reverse=True)[:n]
+
+
+def pack_artifacts(out_tgz):
+    """Bundle the newest copy of every run's JSON artifacts (E32).
+
+    Without this, a reclaimed runtime restores only weights, so
+    `b1_local_runner` sees no metrics.json and **re-runs completed configs**
+    from scratch (~5 h each). Newest snapshot wins per file.
+    """
+    import tarfile
+    seen = {}
+    for snap in latest_snapshots():
+        runs = snap / "runs"
+        if not runs.is_dir():
+            continue
+        for run_dir in runs.iterdir():
+            if not run_dir.is_dir():
+                continue
+            for f in run_dir.glob("*.json"):
+                seen.setdefault(f"{run_dir.name}/{f.name}", f)   # newest first
+        b1s = snap / "runs" / "b1_status.json"
+        if b1s.is_file():
+            seen.setdefault("b1_status.json", b1s)
+    if not seen:
+        return None
+    out_tgz = Path(out_tgz)
+    with tarfile.open(out_tgz, "w:gz") as t:
+        for rel, src in seen.items():
+            t.add(str(src), arcname=str(Path("runs") / rel))
+    log(f"packed {len(seen)} artifact files -> {out_tgz.name}")
+    return out_tgz
+
+
+def restore_artifacts():
+    """Push mirrored JSON artifacts back so completed runs are recognised.
+
+    Prefers the exec channel (base64 payload in an env var): ssh/scp are
+    intermittently 429 and a failed restore silently makes the runner repeat
+    finished configs. Falls back to scp.
+    """
+    tgz = pack_artifacts(LOCAL_RUNS / "_artifacts.tgz")
+    if tgz is None:
+        log("restore_artifacts: no local snapshots yet")
+        return
+
+    import base64
+    raw = tgz.read_bytes()
+    if len(raw) < 512_000:                    # env-var payload must stay small
+        payload = base64.b64encode(raw).decode("ascii")
+        try:
+            r = run([COLAB, "exec", "-s", SESSION,
+                     "-f", str(REPO / "tools" / "remote_ops.py"),
+                     "--env", "OP=put_artifacts",
+                     "--env", f"PAYLOAD_B64={payload}",
+                     "--timeout", "180"], timeout=420)
+            out = (r.stdout or "") + (r.stderr or "")
+            m = re.search(r"RESULT_JSON:\s*(\{.*\})", out, re.S)
+            if m and json.loads(m.group(1)).get("ok"):
+                info = json.loads(m.group(1))
+                log(f"artifacts restored via exec ({info.get('bytes')} B); "
+                    f"completed runs visible: {info.get('metrics_present')}")
+                tgz.unlink(missing_ok=True)
+                return
+            log("exec artifact restore unavailable; trying scp")
+        except Exception as exc:  # noqa: BLE001
+            log(f"exec artifact restore failed: {type(exc).__name__}")
+
+    ssh("mkdir -p /content/runs", timeout=300)
+    rr = run(["scp",
+              "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
+              "-o", "StrictHostKeyChecking=no",
+              "-o", "UserKnownHostsFile=NUL",
+              str(tgz), "root@colab:/tmp/"], timeout=1800)
+    if rr.returncode == 0:
+        ssh("cd /content && tar xzf /tmp/_artifacts.tgz && rm -f /tmp/_artifacts.tgz",
+            timeout=600)
+        log("restored JSON artifacts via scp")
+    else:
+        log(f"[warn] artifact restore failed entirely rc={rr.returncode}")
+    tgz.unlink(missing_ok=True)
+
+
 def pack_checkpoint(ckpt_dir, out_tgz=None):
     """Tar one checkpoint directory for transfer (pure local I/O, testable).
 
@@ -407,6 +496,7 @@ def main():
                 log(f"GPU allocated ({accelerator})")
                 time.sleep(20)          # let sshd come up
                 provision()
+                restore_artifacts()     # E32: keep completed runs recognised
                 restore_weights()       # resume from locally mirrored checkpoints
                 res = remote_op("launch_b1")
                 if res is None:
@@ -416,7 +506,13 @@ def main():
                 log(f"B1 runner launch: {res or 'via ssh'}")
             else:
                 # session survived but the runner may have died (OOM, crash)
-                done_now, _, _, _ = remote_state()
+                done_now, part_now, _, _ = remote_state()
+                if part_now == 0 and latest_snapshots():
+                    # fresh/reprovisioned runtime: bring artifacts back BEFORE
+                    # relaunching, or finished configs get repeated (E32)
+                    log("runtime has no runs but local snapshots exist - restoring")
+                    restore_artifacts()
+                    done_now, part_now, _, _ = remote_state()
                 if runner_needs_relaunch(done_now, launched_b2, runner_alive()):
                     log("session alive but B1 runner is gone - relaunching")
                     res = remote_op("launch_b1")

@@ -152,8 +152,35 @@ def artifacts():
     return {"files": out, "count": len(out)}
 
 
+def put_artifacts():
+    """Materialise a base64 tar.gz of run JSON artifacts into /content (E32).
+
+    Sent over the exec channel because ssh/scp are intermittently 429; without
+    the artifacts the runner cannot see that earlier runs are finished and
+    would repeat them (hours each).
+    """
+    import base64
+    import io as _io
+    import tarfile
+    payload = os.environ.get("PAYLOAD_B64", "")
+    if not payload:
+        return {"ok": False, "reason": "no PAYLOAD_B64"}
+    raw = base64.b64decode(payload)
+    with tarfile.open(fileobj=_io.BytesIO(raw), mode="r:gz") as t:
+        try:
+            t.extractall("/content", filter="data")
+        except TypeError:
+            t.extractall("/content")
+    restored = []
+    for dirpath, _dn, fns in os.walk("/content/runs"):
+        for fn in fns:
+            if fn == "metrics.json":
+                restored.append(os.path.relpath(dirpath, "/content/runs"))
+    return {"ok": True, "bytes": len(raw), "metrics_present": sorted(restored)}
+
+
 OPS = {"state": state, "launch_b1": launch_b1, "launch_b2": launch_b2,
-       "b2_status": b2_status, "artifacts": artifacts}
+       "b2_status": b2_status, "artifacts": artifacts, "put_artifacts": put_artifacts}
 
 
 

@@ -5,6 +5,7 @@ wrong decision either strands 9 finished runs (no B2) or launches B2 while
 B1 still owns the GPU. These pin the policy without touching Colab.
 """
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -132,3 +133,45 @@ class TestCheckpointRestoreRoundTrip:
         d = tmp_path / "run"
         d.mkdir()
         assert sup.newest_local_checkpoint(d) is None
+
+
+class TestArtifactRestore:
+    """E32: after a reclaim the runtime must know which runs are already done,
+    otherwise b1_local_runner repeats them (~5 h each)."""
+
+    def _snap(self, root, name, files):
+        d = root / name / "runs"
+        for rel, payload in files.items():
+            f = d / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(payload))
+
+    def test_pack_contains_metrics_and_status(self, tmp_path, monkeypatch):
+        import tarfile
+        self._snap(tmp_path, "20260101_000000", {
+            "bitnet_r4_all_lr1e4/metrics.json": {"rank": 4},
+            "b1_status.json": {"bitnet_r4_all_lr1e4": "OK"},
+        })
+        monkeypatch.setattr(sup, "LOCAL_RUNS", tmp_path)
+        tgz = sup.pack_artifacts(tmp_path / "a.tgz")
+        names = tarfile.open(tgz).getnames()
+        assert any(n.endswith("bitnet_r4_all_lr1e4/metrics.json") for n in names)
+        assert any(n.endswith("b1_status.json") for n in names)
+
+    def test_newest_snapshot_wins(self, tmp_path, monkeypatch):
+        import tarfile
+        self._snap(tmp_path, "20260101_000000",
+                   {"run/metrics.json": {"v": "old"}})
+        self._snap(tmp_path, "20260102_000000",
+                   {"run/metrics.json": {"v": "new"}})
+        monkeypatch.setattr(sup, "LOCAL_RUNS", tmp_path)
+        tgz = sup.pack_artifacts(tmp_path / "a.tgz")
+        with tarfile.open(tgz) as t:
+            member = [m for m in t.getmembers()
+                      if m.name.endswith("run/metrics.json")][0]
+            got = json.loads(t.extractfile(member).read())
+        assert got == {"v": "new"}
+
+    def test_no_snapshots_returns_none(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sup, "LOCAL_RUNS", tmp_path)
+        assert sup.pack_artifacts(tmp_path / "a.tgz") is None
