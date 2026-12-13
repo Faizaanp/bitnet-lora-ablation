@@ -115,3 +115,32 @@ class TestSweepDefinition:
         assert lrs == ["1e-4", "2e-4", "5e-4", "5e-5"]
         ranks = sorted({cfg["rank"] for _l, cfg in runner.SWEEP})
         assert ranks == [4, 8, 16, 32]
+
+
+    def test_sweep_is_exactly_the_approved_nine(self):
+        """E62: six of these runs cost ~30 GPU-hours; a silent edit to rank,
+        modules or LR would invalidate them one by one rather than fail fast."""
+        expected = [
+            ("bitnet_r4_all_lr1e4", 4, runner.ALL, "1e-4"),
+            ("bitnet_r8_all_lr1e4", 8, runner.ALL, "1e-4"),
+            ("bitnet_r16_all_lr1e4", 16, runner.ALL, "1e-4"),
+            ("bitnet_r32_all_lr1e4", 32, runner.ALL, "1e-4"),
+            ("bitnet_r4_attn_lr1e4", 4, runner.ATTN, "1e-4"),
+            ("bitnet_r4_mlp_lr1e4", 4, runner.MLP, "1e-4"),
+            ("bitnet_r4_attn_lr5e5", 4, runner.ATTN, "5e-5"),
+            ("bitnet_r4_attn_lr2e4", 4, runner.ATTN, "2e-4"),
+            ("bitnet_r4_attn_lr5e4", 4, runner.ATTN, "5e-4"),
+        ]
+        got = [(label, cfg["rank"], list(cfg["target_modules"]),
+                cfg["learning_rate"]) for label, cfg in runner.SWEEP]
+        assert got == [(l, r, list(m), lr) for l, r, m, lr in expected]
+        assert len(runner.SWEEP) == 9
+
+    def test_lr_sweep_varies_one_thing_at_a_time(self):
+        """The three LR runs must share rank, modules and only differ in LR."""
+        lr_runs = [(l, c) for l, c in runner.SWEEP
+                   if c["learning_rate"] != "1e-4"]
+        assert len(lr_runs) == 3
+        shapes = {(c["rank"], tuple(c["target_modules"])) for _l, c in lr_runs}
+        assert shapes == {(4, tuple(runner.ATTN))}
+        assert {c["learning_rate"] for _l, c in lr_runs} == {"5e-5", "2e-4", "5e-4"}
