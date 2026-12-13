@@ -377,6 +377,11 @@ E60: the first version of that analysis held every base tensor in memory
 accumulates abs-sums and element counts and drops each tensor immediately, so
 the full 210-layer run costs seconds and no resident set growth.
 
+Correction to an earlier commit message: "276 pass" was a miscount. The suite
+had 273 test functions at that commit and the count is 275 now (two sweep-pin
+tests added). pytest reports one case per function here; there is no
+parametrisation to explain the difference.
+
 ### 8.4 B1 progress after the resume (3 of 9)
 
 | run | epoch 1 | epoch 2 | epoch 3 | best | hours | adapter |
