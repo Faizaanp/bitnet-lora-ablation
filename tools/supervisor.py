@@ -489,6 +489,23 @@ def b2_is_complete(present_files: int) -> bool:
     return present_files >= len(B2_DONE_FILES)
 
 
+def b2_needs_relaunch(status, relaunches, max_relaunches=3) -> bool:
+    """Restart a dead B2 pipeline while work remains (E57).
+
+    b2_pipeline skips every artifact it already produced, so relaunching is
+    safe and resumes rather than repeats. Without this, a crash at hour 20 left
+    the supervisor polling a finished-looking runtime until a human noticed:
+    ``launched_b2`` was set once and never reconsidered.
+
+    Bounded so a pipeline that dies immediately on a real bug cannot spin.
+    """
+    if (status or {}).get("complete"):
+        return False
+    if (status or {}).get("alive"):
+        return False
+    return int(relaunches) < int(max_relaunches)
+
+
 def runner_needs_relaunch(done: int, launched_b2: bool, alive: bool) -> bool:
     """Relaunch the B1 runner only if work remains and it is not running.
 
@@ -513,6 +530,7 @@ def main():
     log(f"supervisor start (retry {args.retry}s, poll {args.poll}s, "
         f"accelerators {accels})")
     launched_b2 = False
+    b2_relaunches = 0
     accel_i = 0
     while True:
         try:
@@ -593,6 +611,17 @@ def main():
                     log(f"B2 statistics present {st.get('present')} - supervisor done")
                     mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
                     return 0
+                if b2_needs_relaunch(st, b2_relaunches):
+                    res = remote_op("launch_b2")
+                    if res is None:
+                        ssh("cd /content/bitnet_v2 && setsid nohup python -u "
+                            "notebooks/b2_pipeline.py --stage all </dev/null "
+                            ">> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_RELAUNCHED")
+                    b2_relaunches += 1
+                    log(f"B2 pipeline died - relaunch {b2_relaunches}/3: {res or 'via ssh'}")
+                elif not st.get("alive"):
+                    log("[warn] B2 is dead and relaunch budget is spent; "
+                        f"log tail: {str(st.get('log_tail'))[-160:]}")
         except Exception as exc:  # noqa: BLE001 — never die unattended
             log(f"iteration error (continuing): {type(exc).__name__}: {exc}")
 

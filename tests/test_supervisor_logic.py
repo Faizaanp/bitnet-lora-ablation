@@ -201,3 +201,23 @@ class TestArtifactRestore:
     def test_no_snapshots_returns_none(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sup, "LOCAL_RUNS", tmp_path)
         assert sup.pack_artifacts(tmp_path / "a.tgz") is None
+
+
+class TestB2Relaunch:
+    """E57: a dead pipeline must be restarted, but not forever."""
+
+    def test_relaunch_when_dead_and_incomplete(self):
+        assert sup.b2_needs_relaunch({"complete": False, "alive": False}, 0)
+
+    def test_no_relaunch_while_alive(self):
+        assert not sup.b2_needs_relaunch({"complete": False, "alive": True}, 0)
+
+    def test_no_relaunch_when_complete(self):
+        assert not sup.b2_needs_relaunch({"complete": True, "alive": False}, 0)
+
+    def test_budget_is_bounded(self):
+        assert not sup.b2_needs_relaunch({"alive": False}, 3)
+        assert sup.b2_needs_relaunch({"alive": False}, 2)
+
+    def test_empty_status_is_treated_as_dead(self):
+        assert sup.b2_needs_relaunch({}, 0)

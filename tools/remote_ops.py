@@ -118,6 +118,7 @@ def b2_status():
         if os.path.isfile(p):
             files.append(name)
     return {"present": files, "complete": len(files) >= 2,
+            "alive": _pgrep("b2_pipeline"),
             "log_tail": _tail(f"{RES}/b2_pipeline.log")}
 
 
