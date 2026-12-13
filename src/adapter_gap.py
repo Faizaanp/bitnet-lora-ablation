@@ -324,7 +324,13 @@ def gamma_from_model(model_dir, target_modules, max_tensors=None):
         raise SystemExit(f"no safetensors under {model_dir}")
 
     want = tuple(target_modules or ())
-    names, tensors, per_layer = [], [], {}
+    names, per_layer = [], {}
+    # E60: accumulate instead of keeping every tensor alive. A full adapter
+    # touches ~224 projection matrices (~1.8 GB as bf16 tensors); holding them
+    # all next to a running training job is avoidable, and the sums are all we
+    # need. The old list also made "run it on the whole adapter" risky.
+    total_abs = 0.0
+    total_num = 0
     for path in files:
         with safe_open(path, framework="pt") as f:
             for name in f.keys():
@@ -332,18 +338,23 @@ def gamma_from_model(model_dir, target_modules, max_tensors=None):
                     continue
                 if want and not any(m in name for m in want):
                     continue
-                t = f.get_tensor(name)
-                tensors.append(t)
+                t = f.get_tensor(name).float()
+                abs_sum = float(t.abs().sum())
+                numel = int(t.numel())
+                total_abs += abs_sum
+                total_num += numel
+                if numel:
+                    per_layer[normalise_layer_name(name)] = abs_sum / numel
                 names.append(name)
-                per_layer[normalise_layer_name(name)] = mean_abs_over([t])
-                if max_tensors and len(tensors) >= max_tensors:
+                del t
+                if max_tensors and len(names) >= max_tensors:
                     break
-        if max_tensors and len(tensors) >= max_tensors:
+        if max_tensors and len(names) >= max_tensors:
             break
-    if not tensors:
+    if not names or total_num == 0:
         raise SystemExit(
             f"no .weight tensors matched target modules {list(want)} in {model_dir}")
-    gamma = mean_abs_over(tensors)
+    gamma = total_abs / total_num
     return gamma, len(names), per_layer
 
 

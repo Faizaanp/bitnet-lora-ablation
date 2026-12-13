@@ -357,18 +357,25 @@ E51 the metric itself was wrong. `rounding_fraction` alone is 100.00% for any
 realistic adapter (LoRA deltas are small by construction), which reads as a null
 result. The measurement is the margin `max|ΔW| / (γ/2)`, per layer, against
 per-tensor gamma. Measured on the real r4 adapter (`checkpoint-2100`) against
-the cached BF16 base weights, 12 sampled layers, gamma 1.4-2.2:
+the cached BF16 base weights, **all 210 adapted layers**, gamma 2.1729:
 
 | quantity | value |
 |---|---|
+| adapter layers | 210 |
 | rounding_fraction | 1.0 |
-| layers collapsing | **12 / 12** |
-| margin min / max | **0.011 / 0.063** |
+| layers collapsing | **210 / 210** |
+| margin min / max | **0.0065 / 0.0630** |
 
-So the largest delta entry is 1-6% of the rounding boundary: a naive merge into
-the native ternary checkpoint annihilates the fine-tuning signal. That is
-contribution A's claim, now with a number rather than an adjective. Preliminary
-— one adapter, 12 of its layers; the full Phase-2 run covers all of them.
+So the largest delta entry in any layer is 0.7-6% of the rounding boundary: a
+naive merge into the native ternary checkpoint annihilates the fine-tuning
+signal everywhere, not just on a sample. That is contribution A's claim with a
+number rather than an adjective, and `docs/tables/table7_adapter_gap.md` now
+renders it from the artifact (`results/v2/adapter_gap.json`).
+
+E60: the first version of that analysis held every base tensor in memory
+(~1.8 GB for a full adapter) while a training job was running. It now
+accumulates abs-sums and element counts and drops each tensor immediately, so
+the full 210-layer run costs seconds and no resident set growth.
 
 ### 8.4 B1 progress after the resume (3 of 9)
 

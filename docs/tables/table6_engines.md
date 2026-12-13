@@ -1,5 +1,5 @@
 ## Table 6 — Engine matrix (same checkpoints)
 
-| path | decode tok/s | prefill tok/s | TTFT | peak mem | n |
-|---|---|---|---|---|---|
-| PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+| path | model | decode tok/s | prefill tok/s | TTFT | peak mem | J/prompt | tok/J | n |
+|---|---|---|---|---|---|---|---|---|
+| PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
