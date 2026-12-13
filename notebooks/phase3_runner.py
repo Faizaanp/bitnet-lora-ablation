@@ -34,6 +34,9 @@ DATA = "/content/data"
 RES = "/content/results/phase3"
 RUNS = "/content/runs_phase3"
 
+# Failures collected so the phase cannot report success after a crash (E42).
+FAILED = []
+
 TASKS = {
     "extraction": {
         "train": "extraction_train.jsonl",
@@ -96,6 +99,32 @@ def run(cmd, timeout=None):
     return rc
 
 
+def best_checkpoint(run_dir):
+    """Checkpoint for scoring: best val-EX epoch from eval_history, else final.
+
+    Evaluation does NOT need trainer_state.json (only resuming does), but it
+    does need a complete adapter, so an empty file is rejected.
+    """
+    cands = []
+    hist = os.path.join(run_dir, "eval_history.json")
+    if os.path.isfile(hist):
+        try:
+            h = json.load(open(hist))
+            if h:
+                best = max(h, key=lambda r: r.get("val_ex", -1))
+                cands.append(os.path.join(run_dir, f"checkpoint_epoch{best.get('epoch')}"))
+        except Exception:  # noqa: BLE001
+            pass
+    cands.append(os.path.join(run_dir, "final"))
+    epochs = sorted(glob.glob(os.path.join(run_dir, "checkpoint_epoch*")))
+    cands.extend(reversed(epochs))
+    for c in cands:
+        f = os.path.join(c, "adapter_model.safetensors")
+        if os.path.isdir(c) and os.path.isfile(f) and os.path.getsize(f) > 0:
+            return c
+    return None
+
+
 def build_task_splits(task, data_dir, val_frac=0.1, seed=42):
     """Convert a task's JSONL into the file names the trainers expect (E33).
 
@@ -130,12 +159,30 @@ def stage_data():
     if os.path.isfile(out):
         log(f"[skip] {out} exists")
     else:
-        run([sys.executable, "-u", "src/prepare_tasks.py", "--output_dir", DATA])
-    if os.path.isfile(out):
-        log(json.dumps(json.load(open(out)), indent=2))
+        rc = run([sys.executable, "-u", "src/prepare_tasks.py", "--output_dir", DATA])
+        if rc != 0:
+            FAILED.append(f"prepare_tasks rc={rc}")
+            log("[stop] multi-task data build failed; Phase-3 cannot train. "
+                "Fix the loader before spending GPU time.")
+            return False
+    if not os.path.isfile(out):
+        FAILED.append("tasks_audit.json missing")
+        log("[stop] prepare_tasks produced no tasks_audit.json")
+        return False
+    log(json.dumps(json.load(open(out)), indent=2))
+
+    missing = [t for t, cfg in TASKS.items()
+               if not os.path.isfile(os.path.join(DATA, cfg["train"]))]
+    if missing:
+        # E46: previously this returned "complete" with zero jobs.
+        FAILED.append(f"missing task data: {', '.join(missing)}")
+        log(f"[stop] task data missing for: {', '.join(missing)}")
+        return False
+
     for task in TASKS:
         info = build_task_splits(task, DATA)
         log(f"task splits {task}: {info}")
+    return True
 
 
 def job_dir(task, model, rank, mods, seed):
@@ -170,32 +217,111 @@ def stage_train(limit=None):
                        "--output_dir", out]
                 if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
                     cmd.append("--resume")
-                run(cmd)
+                rc = run(cmd)
+                if rc != 0:
+                    FAILED.append(f"{os.path.basename(out)}: rc={rc}")
                 n += 1
                 if limit and n >= limit:
                     return
 
 
-def stage_eval():
-    """Score finished task runs with the task's own metric."""
+def stage_eval(max_examples=200):
+    """Score finished task runs with the task's own metric (E47).
+
+    Previously this wrote ``"status": "trained (eval requires the generation
+    harness)"`` -- sixteen training jobs produced adapters and zero task
+    numbers, so contribution B was unanswerable while looking done. This
+    generates on the held-out task test split and scores with the same
+    functions the data builder defines.
+    """
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "prepare_tasks", os.path.join(REPO, "src", "prepare_tasks.py"))
     pt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pt)
     os.makedirs(RES, exist_ok=True)
+
     rows = []
+    model = tokenizer = None
+    loaded_for = None
     for out in sorted(glob.glob(os.path.join(RUNS, "*"))):
+        label = os.path.basename(out)
         if not os.path.isdir(out):
             continue
-        if not os.path.isfile(os.path.join(out, "metrics.json")):
+        task = label.split("_", 1)[0]
+        if task not in TASKS or not os.path.isfile(os.path.join(out, "metrics.json")):
             continue
-        rows.append({"run": os.path.basename(out),
-                     "status": "trained (eval requires the generation harness)"})
-    with open(os.path.join(RES, "phase3_status.json"), "w") as f:
+        summary_path = os.path.join(RES, f"{label}_task_eval.json")
+        if os.path.isfile(summary_path):
+            rows.append(json.load(open(summary_path)))
+            continue
+
+        ckpt = best_checkpoint(out)
+        if ckpt is None:
+            FAILED.append(f"{label}: no usable checkpoint for eval")
+            continue
+        model_type = "bitnet" if label.split("_")[1] == "bitnet" else "qwen_4bit"
+        if loaded_for != (model_type, ckpt):
+            model, tokenizer = _load_eval_model(ckpt, model_type)
+            loaded_for = (model_type, ckpt)
+
+        test_file = os.path.join(DATA, TASKS[task]["test"])
+        examples = [json.loads(line) for line in open(test_file, encoding="utf-8")]
+        examples = examples[:max_examples]
+        labels = sorted({e["gold"] for e in examples}) if task == "classification" else None
+
+        gold_pairs, ext_gold, ext_pred = [], [], []
+        for ex in examples:
+            generated = _generate(model, tokenizer, model_type, ex["prompt"])
+            if task == "extraction":
+                ext_gold.append(json.loads(ex["gold"]).get("entities", []))
+                ext_pred.append(pt.parse_extraction_prediction(generated))
+            else:
+                gold_pairs.append((ex["gold"],
+                                   pt.parse_classification_prediction(generated, labels)))
+
+        if task == "extraction":
+            per = [pt.entity_prf(g, p) for g, p in zip(ext_gold, ext_pred)]
+            metric = {"entity_f1": round(sum(m["f1"] for m in per) / len(per), 4),
+                      "precision": round(sum(m["precision"] for m in per) / len(per), 4),
+                      "recall": round(sum(m["recall"] for m in per) / len(per), 4)}
+        else:
+            metric = pt.classification_accuracy(gold_pairs)
+
+        row = {"run": label, "task": task, "checkpoint": ckpt,
+               "n_examples": len(examples), **metric}
+        with open(summary_path, "w") as f:
+            json.dump(row, f, indent=2)
+        rows.append(row)
+        log(f"[eval] {label}: {json.dumps(metric)}")
+
+    with open(os.path.join(RES, "phase3_metrics.json"), "w") as f:
         json.dump(rows, f, indent=2)
-    log(f"phase3: {len(rows)} trained runs recorded; scoring uses "
-        f"prepare_tasks.entity_prf / classification_accuracy")
+    if not rows:
+        FAILED.append("phase3: no run produced task metrics")
+    log(f"phase3: {len(rows)} run(s) scored -> {RES}/phase3_metrics.json")
+
+
+def _load_eval_model(checkpoint_dir, model_type):
+    """Lazy import so --stage plan/train never pays for torch."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "evaluate_spider", os.path.join(REPO, "src", "evaluate_spider.py"))
+    ev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+    return ev.load_model(checkpoint_dir, model_type, engine="eager")
+
+
+def _generate(model, tokenizer, model_type, prompt, max_new_tokens=64):
+    import torch
+    enc = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
+    enc = {k: v.to(model.device) for k, v in enc.items()}
+    with torch.no_grad():
+        out = model.generate(**enc, max_new_tokens=max_new_tokens,
+                             do_sample=False, num_beams=1,
+                             pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id)
+    new = out[0][enc["input_ids"].shape[1]:]
+    return tokenizer.decode(new, skip_special_tokens=True)
 
 
 def main():
@@ -221,11 +347,15 @@ def main():
         return 2
 
     if args.stage in ("data", "all"):
-        stage_data()
+        if not stage_data():
+            return 1
     if args.stage in ("train", "all"):
         stage_train(limit=args.limit)
     if args.stage in ("eval", "all"):
         stage_eval()
+    if FAILED:
+        log("\n[failed] " + "; ".join(FAILED))
+        return 1
     log("\nPhase-3 stage complete")
     return 0
 

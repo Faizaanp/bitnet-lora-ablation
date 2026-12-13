@@ -140,3 +140,11 @@ class TestTrainerTemplateParam:
         import config as cfg
         assert cfg.RESPONSE_TEMPLATE == "\n### SQL:\n"
         assert pt.RESPONSE_TEMPLATE != cfg.RESPONSE_TEMPLATE
+
+    def test_conll_tries_parquet_mirror_before_script_repos(self):
+        """E46: datasets>=3 dropped script loading; the canonical repo fails."""
+        first_name, first_kw = pt.CONLL_CANDIDATES[0]
+        assert "trust_remote_code" not in first_kw
+        assert "/" in first_name, "first candidate must not be the script repo"
+        # the script-based repo may only appear as a last resort
+        assert pt.CONLL_CANDIDATES[-1][0] == "conll2003"

@@ -189,18 +189,35 @@ def classification_accuracy(pairs):
 # Dataset loaders (network; called only by the CLI)
 # ---------------------------------------------------------------------------
 
+CONLL_CANDIDATES = [
+    # E46: datasets >=3 removed loading-script support, and the canonical
+    # "conll2003" repo is script-based, so it raises on any current Colab.
+    # These mirrors are parquet, verified to load on datasets 5.0.1 with the
+    # real splits (14041/3250/3453).
+    ("tomaarsen/conll2003", {}),
+    ("conll2003", {"revision": "refs/convert/parquet"}),
+    ("conll2003", {"trust_remote_code": True}),
+]
+
+
 def load_conll2003():
+    """Load CoNLL-2003, trying parquet mirrors before script-based repos."""
     from datasets import load_dataset
-    try:
-        ds = load_dataset("conll2003", trust_remote_code=True)
-    except Exception as exc:  # noqa: BLE001
-        raise SystemExit(
-            "conll2003 unavailable via datasets: "
-            f"{type(exc).__name__}: {exc}\n"
-            "Fallback per spec §9.2: MIT-Restaurant slot filling, or supply a "
-            "JSONL with {'tokens': [...], 'tags': [...]} via --extraction_jsonl."
-        )
-    return ds
+    errors = []
+    for name, kw in CONLL_CANDIDATES:
+        try:
+            ds = load_dataset(name, **kw)
+            print(f"[conll2003] loaded {name} {kw or ''} "
+                  f"splits={ {k: len(v) for k, v in ds.items()} }")
+            return ds
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{name} {kw or ''}: {type(exc).__name__}: {exc}")
+    raise SystemExit(
+        "conll2003 unavailable from every candidate:\n  "
+        + "\n  ".join(errors)
+        + "\nFallback per spec §9.2: MIT-Restaurant slot filling, or supply a "
+          "JSONL with {'tokens': [...], 'tags': [...]}."
+    )
 
 
 def load_banking77():

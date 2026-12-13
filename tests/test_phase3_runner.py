@@ -104,3 +104,53 @@ class TestGuards:
         import config as cfg
         for task, c in p3.TASKS.items():
             assert c["response_template"] != cfg.RESPONSE_TEMPLATE, task
+
+
+class TestDataStageFailsLoudly:
+    """E46: a failed data build must stop Phase-3, not yield 'complete'."""
+
+    def test_failed_builder_aborts(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(p3, "DATA", str(tmp_path))
+        monkeypatch.setattr(p3, "FAILED", [])
+        monkeypatch.setattr(p3, "run", lambda cmd, timeout=None: 1)
+        assert p3.stage_data() is False
+        assert p3.FAILED
+
+    def test_missing_task_files_aborts_after_builder(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p3, "DATA", str(tmp_path))
+        monkeypatch.setattr(p3, "FAILED", [])
+        # builder "succeeds" but writes only the audit file
+        def fake_run(cmd, timeout=None):
+            (tmp_path / "tasks_audit.json").write_text("{}")
+            return 0
+        monkeypatch.setattr(p3, "run", fake_run)
+        assert p3.stage_data() is False
+        assert any("missing task data" in f for f in p3.FAILED)
+
+
+class TestEvalCheckpointSelection:
+    """E47: score a complete adapter; prefer the best val-EX epoch."""
+
+    def test_best_epoch_from_history(self, tmp_path):
+        for e in (1, 2, 3):
+            d = tmp_path / f"checkpoint_epoch{e}"
+            d.mkdir()
+            (d / "adapter_model.safetensors").write_bytes(b"w")
+        (tmp_path / "eval_history.json").write_text(json.dumps(
+            [{"epoch": 1, "val_ex": 10.0}, {"epoch": 2, "val_ex": 25.0},
+             {"epoch": 3, "val_ex": 20.0}]))
+        assert p3.best_checkpoint(str(tmp_path)).endswith("checkpoint_epoch2")
+
+    def test_skips_empty_adapter_and_falls_back(self, tmp_path):
+        e3 = tmp_path / "checkpoint_epoch3"
+        e3.mkdir()
+        (e3 / "adapter_model.safetensors").write_bytes(b"")
+        fin = tmp_path / "final"
+        fin.mkdir()
+        (fin / "adapter_model.safetensors").write_bytes(b"w")
+        (tmp_path / "eval_history.json").write_text(json.dumps(
+            [{"epoch": 3, "val_ex": 30.0}]))
+        assert p3.best_checkpoint(str(tmp_path)).endswith("final")
+
+    def test_none_when_nothing_complete(self, tmp_path):
+        assert p3.best_checkpoint(str(tmp_path)) is None
