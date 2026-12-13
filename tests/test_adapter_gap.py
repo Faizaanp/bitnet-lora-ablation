@@ -142,6 +142,48 @@ def test_load_adapter_matrices_pairs_lora_a_b(tmp_path):
     assert tuple(B.shape) == (3, 2)
 
 
+# ---------------------------------------------------------------------------
+# gamma derivation (E49): the adapter-gap headline needs the ternary scale
+# ---------------------------------------------------------------------------
+
+def test_mean_abs_is_element_weighted():
+    a = torch.ones(2, 2)                      # 4 elements at |W|=1
+    b = torch.full((100,), 0.5)               # 100 elements at |W|=0.5
+    assert ag.mean_abs_over([a, b]) == pytest.approx((4 + 50) / 104)
+
+
+def test_gamma_from_model_filters_to_target_modules(tmp_path):
+    st = pytest.importorskip("safetensors.torch")
+    st.save_file({
+        "model.layers.0.q_proj.weight": torch.full((4, 2), 0.25),
+        "model.layers.0.embed_tokens.weight": torch.full((50,), 9.0),
+    }, str(tmp_path / "model.safetensors"))
+    gamma, n = ag.gamma_from_model(str(tmp_path), ["q_proj"])
+    assert n == 1
+    assert gamma == pytest.approx(0.25)       # embedding excluded
+
+
+def test_cli_derives_gamma_and_records_source(tmp_path):
+    st = pytest.importorskip("safetensors.torch")
+    _write_adapter(tmp_path)
+    model_dir = tmp_path / "base"
+    model_dir.mkdir()
+    st.save_file({
+        "model.layers.0.q_proj.weight": torch.full((4, 2), 0.5),
+    }, str(model_dir / "model.safetensors"))
+    out = tmp_path / "gap.json"
+    r = subprocess.run(
+        [sys.executable, str(REPO / "src" / "adapter_gap.py"),
+         "--adapter_dir", str(tmp_path), "--out", str(out),
+         "--gamma_from_model", str(model_dir)],
+        capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    payload = json.loads(out.read_text())
+    assert payload["gamma"] == pytest.approx(0.5)
+    assert "rounding_fraction" in payload
+    assert "target_modules" in payload["gamma_source"]
+
+
 def test_load_adapter_matrices_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         ag.load_adapter_matrices(str(tmp_path))

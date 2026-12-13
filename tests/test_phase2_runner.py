@@ -177,3 +177,43 @@ class TestStageEngines:
         p2.stage_engines(self._plan(llamacpp_bitnet=False))
 
         assert p2.FAILED, "a non-zero engine run must not be reported as success"
+
+
+class TestAdapterGapGamma:
+    """E49: the headline needs gamma; derive it from the base weights."""
+
+    def test_passes_gamma_from_model_when_present(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(tmp_path / "bf16")])
+        (tmp_path / "bf16").mkdir()
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
+
+        p2.stage_adapter_gap({"bitnet_checkpoint": "/ckpt"})
+
+        cmd = calls[0]
+        assert "--gamma_from_model" in cmd
+        assert cmd[cmd.index("--gamma_from_model") + 1] == str(tmp_path / "bf16")
+
+    def test_still_records_deltas_without_base_model(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(tmp_path / "absent")])
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
+
+        p2.stage_adapter_gap({"bitnet_checkpoint": "/ckpt"})
+
+        assert "--gamma_from_model" not in calls[0]
+        assert p2.FAILED == []
+
+    def test_failure_is_recorded(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [])
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: 3)
+
+        p2.stage_adapter_gap({"bitnet_checkpoint": "/ckpt"})
+
+        assert p2.FAILED == ["adapter_gap: rc=3"]

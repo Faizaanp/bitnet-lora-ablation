@@ -30,6 +30,7 @@ Related deployment finding: PEFT→GGUF export uses ``--outfile``, not ``--out``
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -215,6 +216,68 @@ def merge_and_requantize(W, delta, gamma: float):
 # CLI
 # ---------------------------------------------------------------------------
 
+def mean_abs_over(tensors):
+    """Weighted mean |W| across tensors (the absmean ternary scale γ).
+
+    Accepts any objects supporting ``.abs().sum()`` and ``.numel()`` (torch
+    tensors). Weighting by element count makes γ the scale a single global
+    absmean quantizer would use, rather than an average of per-tensor means
+    (which would over-weight the smallest matrices).
+    """
+    total_abs = 0.0
+    total_num = 0
+    for t in tensors:
+        total_abs += float(t.float().abs().sum())
+        total_num += int(t.numel())
+    if total_num == 0:
+        raise ValueError("no elements to average over")
+    return total_abs / total_num
+
+
+def gamma_from_model(model_dir, target_modules, max_tensors=None):
+    """γ = mean(|W|) over the base weights the adapter actually modifies.
+
+    BitNet b1.58 uses absmean quantization, so γ differs per tensor; for the
+    round-to-zero fraction we need one comparable scale, and the honest choice
+    is the element-weighted absmean over exactly the modules the adapter
+    touches (not the whole model, which would be dominated by embeddings).
+    """
+    import torch
+    from safetensors import safe_open
+
+    index = os.path.join(model_dir, "model.safetensors.index.json")
+    files = []
+    if os.path.isfile(index):
+        with open(index, encoding="utf-8") as f:
+            weight_map = json.load(f)["weight_map"]
+        files = sorted({os.path.join(model_dir, v) for v in weight_map.values()})
+    else:
+        files = sorted(glob.glob(os.path.join(model_dir, "*.safetensors")))
+    if not files:
+        raise SystemExit(f"no safetensors under {model_dir}")
+
+    want = tuple(target_modules or ())
+    names, tensors = [], []
+    for path in files:
+        with safe_open(path, framework="pt") as f:
+            for name in f.keys():
+                if not name.endswith(".weight"):
+                    continue
+                if want and not any(m in name for m in want):
+                    continue
+                tensors.append(f.get_tensor(name))
+                names.append(name)
+                if max_tensors and len(tensors) >= max_tensors:
+                    break
+        if max_tensors and len(tensors) >= max_tensors:
+            break
+    if not tensors:
+        raise SystemExit(
+            f"no .weight tensors matched target modules {list(want)} in {model_dir}")
+    gamma = mean_abs_over(tensors)
+    return gamma, len(names)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Adapter-kernel gap statistics for one PEFT adapter "
@@ -226,6 +289,11 @@ def main(argv=None):
     ap.add_argument("--gamma", type=float, default=None,
                     help="optional ternary scale γ to also compute the "
                          "rounding-to-zero fraction over all ΔW entries")
+    ap.add_argument("--gamma_from_model", default=None,
+                    help="BF16 model dir: compute γ as the element-weighted "
+                         "mean |W| over the adapter's target modules (E49)")
+    ap.add_argument("--max_gamma_tensors", type=int, default=None,
+                    help="cap tensors read when computing gamma (smoke tests)")
     args = ap.parse_args(argv)
 
     scaling = 1.0
@@ -258,6 +326,15 @@ def main(argv=None):
         "mean_delta_norm": stats["mean"],
         "max_delta_norm": stats["max"],
     }
+
+    if args.gamma is None and args.gamma_from_model:
+        targets = cfg.get("target_modules") or []
+        gamma, n = gamma_from_model(args.gamma_from_model, targets,
+                                    max_tensors=args.max_gamma_tensors)
+        args.gamma = gamma
+        payload["gamma_source"] = (f"mean|W| over {n} base tensors matching "
+                                   f"target_modules={targets}")
+        print(f"\n  gamma from model: {gamma:.8g} over {n} tensor(s)")
 
     if args.gamma is not None:
         deltas = adapter_deltas(pairs, scaling=scaling)

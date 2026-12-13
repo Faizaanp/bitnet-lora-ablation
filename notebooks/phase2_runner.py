@@ -40,6 +40,12 @@ GGUF_CANDIDATES = [
     "/content/models/bitnet.tq2_0.gguf",
     "/content/drive/MyDrive/bitnet_v2/models/bitnet.tq2_0.gguf",
 ]
+# Base BF16 weights, used to derive the ternary scale gamma for the
+# adapter-gap headline (E49). provision_llamacpp.sh downloads these.
+BASE_MODEL_CANDIDATES = [
+    "/content/bitnet_bf16",
+    "/content/drive/MyDrive/bitnet_v2/models/bitnet_bf16",
+]
 
 
 def find_gguf():
@@ -173,8 +179,19 @@ def stage_adapter_gap(p):
     if os.path.isfile(out):
         log(f"[skip] {out} exists")
         return
-    run([sys.executable, "-u", "src/adapter_gap.py",
-         "--adapter_dir", p["bitnet_checkpoint"], "--out", out])
+    cmd = [sys.executable, "-u", "src/adapter_gap.py",
+           "--adapter_dir", p["bitnet_checkpoint"], "--out", out]
+    # E49: without gamma the payload omits rounding_fraction, which is the
+    # headline of contribution A. Derive it from the base weights the adapter
+    # modifies. Absent model -> still record delta norms, and say why.
+    model_dir = next((d for d in BASE_MODEL_CANDIDATES if os.path.isdir(d)), None)
+    if model_dir:
+        cmd += ["--gamma_from_model", model_dir]
+    else:
+        log("[warn] no base model dir; adapter_gap will omit rounding_fraction")
+    rc = run(cmd)
+    if rc != 0:
+        FAILED.append(f"adapter_gap: rc={rc}")
 
 
 def main():

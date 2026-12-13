@@ -207,6 +207,44 @@ def _per_example_row(call: dict, idx: int) -> dict:
     }
 
 
+def _measure_energy(fn, n_prompts):
+    """Run ``fn`` under NVML power sampling and return (summary fields, calls).
+
+    Energy is measured over the generation loop including the warmup prompts,
+    because warmup is part of the engine's real cost in a serving loop; the
+    scope string says so explicitly (spec §7). Sampling failures never fail the
+    benchmark: ``stop()`` returns None and the fields become null.
+    """
+    from energy import NvmlSampler, energy_per_prompt, tokens_per_joule
+
+    sampler = NvmlSampler().start()
+    try:
+        calls = fn()
+    finally:
+        sample = sampler.stop()
+
+    scope = "generation loop incl. warmup prompts"
+    fields = {"energy_j": None, "j_per_prompt": None, "energy_scope": scope}
+    if sample is not None:
+        tokens = sum(int(c.get("decode_tokens", 0)) for c in calls)
+        fields.update({
+            "energy_j": round(sample.joules, 3),
+            "energy_samples": sample.samples,
+            "energy_duration_s": round(sample.duration_s, 3),
+            "mean_watts": round(sample.mean_watts, 3),
+            "j_per_prompt": _round_or_none(
+                energy_per_prompt(sample.joules, n_prompts)),
+            "tokens_per_joule": _round_or_none(
+                tokens_per_joule(tokens, sample.joules)),
+        })
+    fields["_calls"] = calls
+    return fields
+
+
+def _round_or_none(value):
+    return None if value is None else round(float(value), 4)
+
+
 def resolve_output_path(output_dir, path, model_type, output_file=None):
     """Where a benchmark result is written.
 
@@ -221,8 +259,13 @@ def resolve_output_path(output_dir, path, model_type, output_file=None):
 def build_benchmark_payload(model_type: str, checkpoint: str, calls: list,
                             max_new_tokens: int = 128,
                             warmup_examples: int = 3,
-                            note: str | None = None) -> dict:
-    """Build a benchmark JSON payload in the v1 ``benchmark_*.json`` schema."""
+                            note: str | None = None,
+                            energy: dict | None = None) -> dict:
+    """Build a benchmark JSON payload in the v1 ``benchmark_*.json`` schema.
+
+    ``energy`` (spec §7) is merged into ``summary`` only when supplied, so the
+    v1 schema stays byte-compatible for callers that do not sample power.
+    """
     metrics = compute_metrics(calls)
     summary = {
         "model_type": model_type,
@@ -239,6 +282,8 @@ def build_benchmark_payload(model_type: str, checkpoint: str, calls: list,
     }
     if note:
         summary["note"] = note
+    if energy:
+        summary.update(energy)
     return {
         "summary": summary,
         "per_example": [
@@ -525,6 +570,10 @@ def main(argv=None):
             for i, prompt in enumerate(wanted[args.warmup:])
         ]
         checkpoint = args.gguf
+        # CPU path: nvidia-smi would read an idle GPU, so attributing those
+        # watts to llama.cpp would be a fabricated number (spec §7).
+        energy = {"energy_j": None, "j_per_prompt": None,
+                  "energy_scope": "not sampled (CPU path)"}
     else:
         # Lazy: model download / CUDA only on the benchmark host.
         from evaluate_spider import load_model
@@ -532,10 +581,12 @@ def main(argv=None):
         model, tokenizer = load_model(
             args.checkpoint_dir, args.model_type, engine=engine
         )
-        all_calls = run_hf_path(
-            model, tokenizer, wanted, engine=engine,
-            max_new_tokens=args.max_new_tokens,
+        energy = _measure_energy(
+            lambda: run_hf_path(model, tokenizer, wanted, engine=engine,
+                                max_new_tokens=args.max_new_tokens),
+            n_prompts=len(wanted),
         )
+        all_calls = energy.pop("_calls")
         calls = all_calls[args.warmup:]
         checkpoint = args.checkpoint_dir
 
@@ -550,6 +601,7 @@ def main(argv=None):
         # artifact instead of letting a reader assume fine-tuned timing.
         note=("base TQ2_0 GGUF, no LoRA merged; timing only"
               if args.path == "llamacpp" else None),
+        energy=energy,
     )
     os.makedirs(args.output_dir, exist_ok=True)
     out_path = resolve_output_path(args.output_dir, args.path,

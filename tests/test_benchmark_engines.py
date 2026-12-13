@@ -36,6 +36,56 @@ def test_bitnet_and_qwen_eager_do_not_collide():
     assert a != b
 
 
+# ---------------------------------------------------------------------------
+# Energy (spec §7, contribution E)
+# ---------------------------------------------------------------------------
+
+def test_energy_fields_are_merged_into_summary():
+    calls = [_call(100.0, 10, 2.0, 50, 0.1)]
+    payload = be.build_benchmark_payload(
+        "bitnet", "/ckpt", calls,
+        energy={"energy_j": 12.5, "j_per_prompt": 12.5,
+                "energy_scope": "generation loop incl. warmup prompts"})
+    assert payload["summary"]["energy_j"] == 12.5
+    assert payload["summary"]["energy_scope"].startswith("generation loop")
+
+
+def test_measure_energy_uses_sampler_and_keeps_calls(monkeypatch):
+    import energy as en
+    calls = [{"decode_tokens": 10}, {"decode_tokens": 20}]
+
+    class FakeSampler:
+        def start(self):
+            return self
+
+        def stop(self):
+            return en.EnergySample(joules=30.0, samples=5,
+                                   mean_watts=150.0, duration_s=0.2)
+
+    monkeypatch.setattr(en, "NvmlSampler", FakeSampler)
+    fields = be._measure_energy(lambda: calls, n_prompts=2)
+    assert fields["energy_j"] == 30.0
+    assert fields["j_per_prompt"] == 15.0
+    assert fields["tokens_per_joule"] == 1.0   # 30 tokens / 30 J
+    assert fields.pop("_calls") is calls
+
+
+def test_measure_energy_survives_unavailable_telemetry(monkeypatch):
+    import energy as en
+
+    class DeadSampler:
+        def start(self):
+            return self
+
+        def stop(self):
+            return None
+
+    monkeypatch.setattr(en, "NvmlSampler", DeadSampler)
+    fields = be._measure_energy(lambda: [{"decode_tokens": 1}], n_prompts=1)
+    assert fields["energy_j"] is None and fields["j_per_prompt"] is None
+    assert fields["_calls"] == [{"decode_tokens": 1}]
+
+
 
 # ---------------------------------------------------------------------------
 # llama.cpp parsing
