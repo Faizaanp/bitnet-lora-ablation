@@ -238,12 +238,37 @@ def write_jsonl(rows, path):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+def extraction_rows(examples, label_names, n, rng, drop_all_o=False):
+    """Sample ``n`` CoNLL examples into prompt/gold rows.
+
+    All-``O`` sentences are kept by default: they are the negatives that teach
+    the empty answer, and the official test split contains them. ``drop_all_o``
+    reproduces the old biased behaviour (E53). Returns ``(rows, n_dropped)``.
+    """
+    idx = list(range(len(examples)))
+    rng.shuffle(idx)
+    rows, skipped = [], 0
+    for i in idx[:n]:
+        ex = examples[i]
+        tags = [label_names[t] if isinstance(t, int) else t
+                for t in ex["ner_tags"]]
+        if all(t == "O" for t in tags) and drop_all_o:
+            skipped += 1
+            continue
+        rows.append(format_extraction_example(ex["tokens"], tags))
+    return rows, skipped
+
+
 def main():
     ap = argparse.ArgumentParser(description="Build Phase-3 multi-task data")
     ap.add_argument("--output_dir", default="/content/data")
     ap.add_argument("--max_train", type=int, default=5000)
     ap.add_argument("--max_test", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--drop_all_o", action="store_true",
+                    help="drop sentences with no entities (biased: the model "
+                         "then never learns the empty answer). Default keeps "
+                         "them, matching the official CoNLL test split (E53).")
     args = ap.parse_args()
 
     import random
@@ -253,24 +278,16 @@ def main():
     # --- extraction ---
     ds = load_conll2003()
     labels = ds["train"].features["ner_tags"].feature.names
-    def to_rows(split, n):
-        idx = list(range(len(ds[split])))
-        rng.shuffle(idx)
-        rows, skipped = [], 0
-        for i in idx[:n]:
-            ex = ds[split][i]
-            tags = [labels[t] if isinstance(t, int) else t for t in ex["ner_tags"]]
-            if all(t == "O" for t in tags):
-                skipped += 1
-                continue
-            rows.append(format_extraction_example(ex["tokens"], tags))
-        return rows, skipped
-    tr, sk_tr = to_rows("train", args.max_train)
-    te, sk_te = to_rows("test", args.max_test)
+    tr, sk_tr = extraction_rows(list(ds["train"]), labels, args.max_train, rng,
+                                drop_all_o=args.drop_all_o)
+    te, sk_te = extraction_rows(list(ds["test"]), labels, args.max_test, rng,
+                                drop_all_o=args.drop_all_o)
     write_jsonl(tr, os.path.join(args.output_dir, "extraction_train.jsonl"))
     write_jsonl(te, os.path.join(args.output_dir, "extraction_test.jsonl"))
     audit["extraction"] = {"train": len(tr), "test": len(te),
-                           "all_O_skipped": [sk_tr, sk_te],
+                           "all_O_dropped": [sk_tr, sk_te],
+                           "all_O_policy": ("dropped" if args.drop_all_o else
+                                            "kept (negatives; matches CoNLL eval)"),
                            "entity_types": sorted({e["type"] for r in tr
                                                    for e in json.loads(r["gold"])["entities"]})}
 

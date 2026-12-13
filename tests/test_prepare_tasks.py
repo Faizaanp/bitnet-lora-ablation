@@ -148,3 +148,27 @@ class TestTrainerTemplateParam:
         assert "/" in first_name, "first candidate must not be the script repo"
         # the script-based repo may only appear as a last resort
         assert pt.CONLL_CANDIDATES[-1][0] == "conll2003"
+
+    def test_all_o_sentences_kept_by_default(self):
+        """E53: dropping them changes what F1 means and teaches no empty answer."""
+        import random
+        examples = [
+            {"tokens": ["a", "b"], "ner_tags": [0, 0]},          # all O
+            {"tokens": ["John"], "ner_tags": [1]},               # entity
+        ]
+        names = ["O", "B-PER"]
+        rows, dropped = pt.extraction_rows(
+            examples, names, 2, random.Random(0))
+        assert dropped == 0 and len(rows) == 2
+        golds = [json.loads(r["gold"])["entities"] for r in rows]
+        assert [] in golds, "the all-O sentence must survive as an empty answer"
+
+    def test_drop_all_o_opt_in_reproduces_old_behaviour(self):
+        import random
+        examples = [
+            {"tokens": ["a", "b"], "ner_tags": [0, 0]},
+            {"tokens": ["John"], "ner_tags": [1]},
+        ]
+        rows, dropped = pt.extraction_rows(
+            examples, ["O", "B-PER"], 2, random.Random(0), drop_all_o=True)
+        assert dropped == 1 and len(rows) == 1
