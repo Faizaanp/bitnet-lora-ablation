@@ -158,9 +158,31 @@ def test_gamma_from_model_filters_to_target_modules(tmp_path):
         "model.layers.0.q_proj.weight": torch.full((4, 2), 0.25),
         "model.layers.0.embed_tokens.weight": torch.full((50,), 9.0),
     }, str(tmp_path / "model.safetensors"))
-    gamma, n = ag.gamma_from_model(str(tmp_path), ["q_proj"])
+    gamma, n, per = ag.gamma_from_model(str(tmp_path), ["q_proj"])
     assert n == 1
     assert gamma == pytest.approx(0.25)       # embedding excluded
+    assert per == {"model.layers.0.q_proj": pytest.approx(0.25)}
+
+
+def test_survival_margin_flags_total_collapse():
+    deltas = {"model.layers.0.q_proj": torch.full((100,), 0.2)}
+    surv = ag.delta_survival(deltas, {"model.layers.0.q_proj": 1.0})
+    assert surv["max_margin"] == pytest.approx(0.4)
+    assert surv["layers_collapsing"] == 1
+
+
+def test_survival_margin_detects_partial_survival():
+    deltas = {"model.layers.0.q_proj": torch.tensor([0.1, 0.9])}
+    surv = ag.delta_survival(deltas, 1.0)     # boundary 0.5, max 0.9
+    assert surv["max_margin"] == pytest.approx(1.8)
+    assert surv["layers_collapsing"] == 0
+
+
+def test_normalise_layer_name_matches_peft_and_base():
+    a = ag.normalise_layer_name(
+        "base_model.model.model.layers.9.self_attn.q_proj")
+    b = ag.normalise_layer_name("model.layers.9.self_attn.q_proj.weight")
+    assert a == b == "model.layers.9.self_attn.q_proj"
 
 
 def test_cli_derives_gamma_and_records_source(tmp_path):

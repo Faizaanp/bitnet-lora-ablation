@@ -194,6 +194,73 @@ def rounding_fraction(deltas, gamma: float) -> float:
     return below / total
 
 
+def delta_survival(deltas, gamma: float) -> dict:
+    """How much of the adapter survives ternary rounding at scale ``gamma``.
+
+    ``rounding_fraction`` alone is misleading as a headline: a small adapter
+    trivially rounds to zero, and the number stays 100% no matter how strong
+    the fine-tuning is or how weak it is. The informative quantity is the
+    margin between the largest delta entry and the rounding boundary:
+
+        margin = max|ΔW| / (γ/2)
+
+    ``margin < 1`` means *every* entry rounds to zero, so a naive merge into
+    the native ternary checkpoint cannot represent the adapter at all -- the
+    gap that runtime LoRA (A3) exists to address. ``margin >= 1`` means part
+    of the signal survives.
+
+    ``gamma`` may be a scalar or a ``{normalised_layer_name: gamma}`` dict; the
+    per-layer form is the correct comparison when BitNet's per-tensor absmean
+    scales differ across modules.
+    """
+    torch = _torch()
+    per_layer = {}
+    items = (deltas.items() if isinstance(deltas, dict)
+             else enumerate(_as_tensor_list(deltas)))
+    for name, tensor in items:
+        t = tensor.detach().to(torch.float32)
+        layer_gamma = gamma
+        if isinstance(gamma, dict):
+            layer_gamma = gamma.get(normalise_layer_name(name))
+            if layer_gamma is None:
+                continue
+        if layer_gamma <= 0:
+            continue
+        max_abs = float(t.abs().max().item()) if t.numel() else 0.0
+        per_layer[str(name)] = {
+            "max_abs_delta": max_abs,
+            "gamma": float(layer_gamma),
+            "margin": max_abs / (float(layer_gamma) / 2.0),
+        }
+    if not per_layer:
+        return {"per_layer": {}, "min_margin": None, "max_margin": None,
+                "layers_collapsing": 0, "n_layers": 0}
+    margins = [v["margin"] for v in per_layer.values()]
+    return {
+        "per_layer": per_layer,
+        "min_margin": min(margins),
+        "max_margin": max(margins),
+        "layers_collapsing": sum(1 for m in margins if m < 1.0),
+        "n_layers": len(margins),
+    }
+
+
+def normalise_layer_name(name: str) -> str:
+    """Map PEFT and base-model tensor names onto one key.
+
+    ``base_model.model.model.layers.9.self_attn.q_proj`` (adapter) and
+    ``model.layers.9.self_attn.q_proj.weight`` (base) both become
+    ``model.layers.9.self_attn.q_proj``.
+    """
+    n = str(name)
+    for suffix in (".weight", ".lora_A", ".lora_B"):
+        if n.endswith(suffix):
+            n = n[: -len(suffix)]
+    if n.startswith("base_model.model."):
+        n = n[len("base_model.model."):]
+    return n
+
+
 def merge_and_requantize(W, delta, gamma: float):
     """Naive merge + ternary re-quantization → int8 {-1, 0, 1}.
 
@@ -257,7 +324,7 @@ def gamma_from_model(model_dir, target_modules, max_tensors=None):
         raise SystemExit(f"no safetensors under {model_dir}")
 
     want = tuple(target_modules or ())
-    names, tensors = [], []
+    names, tensors, per_layer = [], [], {}
     for path in files:
         with safe_open(path, framework="pt") as f:
             for name in f.keys():
@@ -265,8 +332,10 @@ def gamma_from_model(model_dir, target_modules, max_tensors=None):
                     continue
                 if want and not any(m in name for m in want):
                     continue
-                tensors.append(f.get_tensor(name))
+                t = f.get_tensor(name)
+                tensors.append(t)
                 names.append(name)
+                per_layer[normalise_layer_name(name)] = mean_abs_over([t])
                 if max_tensors and len(tensors) >= max_tensors:
                     break
         if max_tensors and len(tensors) >= max_tensors:
@@ -275,7 +344,7 @@ def gamma_from_model(model_dir, target_modules, max_tensors=None):
         raise SystemExit(
             f"no .weight tensors matched target modules {list(want)} in {model_dir}")
     gamma = mean_abs_over(tensors)
-    return gamma, len(names)
+    return gamma, len(names), per_layer
 
 
 def main(argv=None):
@@ -297,6 +366,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     scaling = 1.0
+    per_layer_gamma = {}
     cfg_path = os.path.join(args.adapter_dir, "adapter_config.json")
     cfg = {}
     if os.path.exists(cfg_path):
@@ -329,8 +399,8 @@ def main(argv=None):
 
     if args.gamma is None and args.gamma_from_model:
         targets = cfg.get("target_modules") or []
-        gamma, n = gamma_from_model(args.gamma_from_model, targets,
-                                    max_tensors=args.max_gamma_tensors)
+        gamma, n, per_layer_gamma = gamma_from_model(
+            args.gamma_from_model, targets, max_tensors=args.max_gamma_tensors)
         args.gamma = gamma
         payload["gamma_source"] = (f"mean|W| over {n} base tensors matching "
                                    f"target_modules={targets}")
@@ -341,8 +411,20 @@ def main(argv=None):
         frac = rounding_fraction(deltas, args.gamma)
         payload["gamma"] = args.gamma
         payload["rounding_fraction"] = frac
+        # E51: the percentage alone is 100% for any realistic adapter, which
+        # reads as a null result. The margin is the measurement: how far the
+        # largest delta entry sits from the rounding boundary gamma/2.
+        surv = delta_survival(deltas, per_layer_gamma if per_layer_gamma else args.gamma)
+        payload["adapter_survival"] = surv
         print(f"\n  gamma={args.gamma:g} -> {frac * 100:.2f}% of |dW| "
               f"entries round to zero (|dW| < gamma/2)")
+        if surv["n_layers"]:
+            print(f"  survival margin max|dW| / (gamma/2): "
+                  f"min={surv['min_margin']:.3f} max={surv['max_margin']:.3f} "
+                  f"over {surv['n_layers']} layer(s)")
+            if surv["layers_collapsing"] == surv["n_layers"]:
+                print("  => the adapter is annihilated by a naive merge into the "
+                      "ternary checkpoint at this scale (runtime LoRA required)")
     else:
         print("\n  (pass --gamma to compute the round-to-zero fraction)")
 

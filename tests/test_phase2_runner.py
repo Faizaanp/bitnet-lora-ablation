@@ -186,8 +186,7 @@ class TestAdapterGapGamma:
         calls = []
         monkeypatch.setattr(p2, "RES", str(tmp_path))
         monkeypatch.setattr(p2, "FAILED", [])
-        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(tmp_path / "bf16")])
-        (tmp_path / "bf16").mkdir()
+        monkeypatch.setattr(p2, "find_base_model", lambda: str(tmp_path / "bf16"))
         monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
 
         p2.stage_adapter_gap({"bitnet_checkpoint": "/ckpt"})
@@ -200,7 +199,7 @@ class TestAdapterGapGamma:
         calls = []
         monkeypatch.setattr(p2, "RES", str(tmp_path))
         monkeypatch.setattr(p2, "FAILED", [])
-        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(tmp_path / "absent")])
+        monkeypatch.setattr(p2, "find_base_model", lambda: None)
         monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
 
         p2.stage_adapter_gap({"bitnet_checkpoint": "/ckpt"})
@@ -211,9 +210,26 @@ class TestAdapterGapGamma:
     def test_failure_is_recorded(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p2, "RES", str(tmp_path))
         monkeypatch.setattr(p2, "FAILED", [])
-        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [])
+        monkeypatch.setattr(p2, "find_base_model", lambda: None)
         monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: 3)
 
         p2.stage_adapter_gap({"bitnet_checkpoint": "/ckpt"})
 
         assert p2.FAILED == ["adapter_gap: rc=3"]
+
+    def test_finds_hf_cache_snapshot_when_content_copy_absent(self, tmp_path, monkeypatch):
+        """E50: a runtime that only trained has the weights in the HF cache."""
+        snap = tmp_path / "snapshots" / "abc123"
+        snap.mkdir(parents=True)
+        (snap / "model.safetensors").write_bytes(b"w")
+        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(tmp_path / "nope")])
+        monkeypatch.setattr(p2, "BASE_MODEL_GLOBS",
+                            [str(tmp_path / "snapshots" / "*")])
+        assert p2.find_base_model() == str(snap)
+
+    def test_find_base_model_none_when_nothing_has_weights(self, tmp_path, monkeypatch):
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(empty)])
+        monkeypatch.setattr(p2, "BASE_MODEL_GLOBS", [str(tmp_path / "no" / "*")])
+        assert p2.find_base_model() is None
