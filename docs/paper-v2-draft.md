@@ -152,14 +152,20 @@ Exact Match (EM) is secondary and compares normalized SQL with **case-sensitive
 string literals**. Component scores exclude clauses absent from both queries
 (vacuously-true clauses previously inflated clause accuracy to ~99%).
 
-### 3.5 Finalists and statistics (PENDING)
+### 3.5 Finalists and statistics
 
 Three seeds {42, 123, 456} for the selected ternary configuration and for the
 Qwen baseline; all finalists evaluated on the full 1,034-example dev split;
 zero-shot baselines reported for both models. Uncertainty: seed mean ± s.d.;
 significance: paired bootstrap over examples (10k resamples) with approximate
 randomization as a robustness check; paired vectors are asserted row-aligned
-before testing.
+before testing, keyed on the evaluator's per-example index (unique by
+construction) rather than on question text, which can repeat.
+
+Each evaluated row records the checkpoint it loaded, and a row whose
+best-epoch adapter is unavailable is reported with that provenance instead of
+being labelled with an epoch it does not represent (see Limitation 6).
+Execution of this stage is pending.
 
 ### 3.6 Engine matrix and energy (PENDING execution)
 
@@ -297,14 +303,25 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
    repeated; the restarted run's stale validation entry was replaced rather
    than retained. Total budget consumed to date and remaining balance are
    tracked in `docs/findings-v2.md`.
-6. **LoRA only.** Ternary-native adapters (BitLoRA, low-rank ternary
+6. **Two completed sweep runs cannot be evaluated at their best epoch.** The
+   epoch callback writes `checkpoint_epoch{N}`, but the off-host mirror carried
+   only Trainer's `checkpoint-N`, and `save_total_limit` retains the last three.
+   When a runtime was reclaimed, the best-epoch adapters for the r4 and r8 runs
+   were lost; only a later step checkpoint survived (step 2100 and step 1300
+   respectively, against best epochs at step 1400). Any full-dev row for those
+   two configurations is therefore measured on the surviving checkpoint and is
+   labelled with the checkpoint it used, not with the epoch whose validation
+   score is in the sweep table. The mirror now carries epoch saves, so r32
+   onward and every B2 finalist keep their best-epoch adapter; the affected rows
+   are reported with an explicit provenance note rather than silently.
+7. **LoRA only.** Ternary-native adapters (BitLoRA, low-rank ternary
    adaptation) are discussed as related work, not trained as baselines.
-7. **Engine and energy coverage is partial by construction.** CPU ternary
+8. **Engine and energy coverage is partial by construction.** CPU ternary
    paths are benchmarked at a 1024-token context, which is lossless for this
    evaluation set (dev P99 prompt = 890 tokens) but not for the training split.
    CPU energy is not measurable on the host and is reported as unavailable
    rather than estimated.
-8. **The adapter–kernel gap protocol measures four escape paths**, not all
+9. **The adapter–kernel gap protocol measures four escape paths**, not all
    possible deployment strategies; in particular it does not evaluate a
    ternary-native adapter merged into the ternary base, which is a different
    research direction.
