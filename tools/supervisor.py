@@ -266,8 +266,11 @@ def restore_artifacts():
     tgz.unlink(missing_ok=True)
 
 
-def pack_checkpoint(ckpt_dir, out_tgz=None):
+def pack_checkpoint(ckpt_dir, out_tgz=None, extra_dirs=None):
     """Tar one checkpoint directory for transfer (pure local I/O, testable).
+
+    ``extra_dirs`` carries sibling ``checkpoint_epoch{N}`` saves so a restore
+    also brings back the adapter that evaluation calls "best epoch" (E65).
 
     Returns the tarball path. The archive root is the checkpoint's own name so
     the remote side can simply `tar xzf` inside the run directory, which is
@@ -278,6 +281,13 @@ def pack_checkpoint(ckpt_dir, out_tgz=None):
     out = Path(out_tgz) if out_tgz else ckpt_dir.parent / f"{ckpt_dir.name}.tgz"
     with tarfile.open(out, "w:gz") as t:
         t.add(str(ckpt_dir), arcname=ckpt_dir.name)
+        # E65: carry the epoch-level saves in the same archive. They are what
+        # evaluation needs ("best epoch"), and they are small relative to the
+        # step checkpoint that is already being transferred.
+        for extra in extra_dirs or ():
+            extra = Path(extra)
+            if extra.is_dir() and extra.name.startswith("checkpoint_epoch"):
+                t.add(str(extra), arcname=extra.name)
     return out
 
 
@@ -324,7 +334,11 @@ def restore_weights():
         newest = newest_local_checkpoint(label_dir)
         if newest is None:
             continue
-        local_tgz = pack_checkpoint(newest)
+        # E65: bring the epoch saves back too, otherwise the restored run can be
+        # resumed but its best-epoch adapter (what evaluation loads) is missing.
+        extras = [d for d in label_dir.iterdir()
+                  if d.is_dir() and d.name.startswith("checkpoint_epoch")]
+        local_tgz = pack_checkpoint(newest, extra_dirs=extras)
         ssh(f"mkdir -p /content/runs/{label_dir.name}", timeout=300)
         rr = run(["scp",
                   "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",

@@ -221,3 +221,37 @@ class TestB2Relaunch:
 
     def test_empty_status_is_treated_as_dead(self):
         assert sup.b2_needs_relaunch({}, 0)
+
+
+class TestEpochSaveMirroring:
+    """E65: the best-epoch adapter must survive a runtime death."""
+
+    def _ckpt(self, root, name="checkpoint-100", epoch=None):
+        d = root / "run" / name
+        d.mkdir(parents=True)
+        (d / "trainer_state.json").write_text("{}")
+        (d / "optimizer.pt").write_bytes(b"x")
+        return d
+
+    def test_pack_includes_epoch_saves(self, tmp_path):
+        import tarfile
+        ck = self._ckpt(tmp_path)
+        ep = tmp_path / "run" / "checkpoint_epoch2"
+        ep.mkdir()
+        (ep / "adapter_model.safetensors").write_bytes(b"w")
+        tgz = sup.pack_checkpoint(ck, extra_dirs=[ep])
+        with tarfile.open(tgz) as t:
+            names = t.getnames()
+        assert any(n.startswith("checkpoint_epoch2") for n in names), names
+        assert any(n.startswith("checkpoint-100") for n in names), names
+
+    def test_non_epoch_extras_are_ignored(self, tmp_path):
+        import tarfile
+        ck = self._ckpt(tmp_path)
+        stray = tmp_path / "run" / "final"
+        stray.mkdir()
+        (stray / "adapter_model.safetensors").write_bytes(b"w")
+        tgz = sup.pack_checkpoint(ck, extra_dirs=[stray])
+        with tarfile.open(tgz) as t:
+            names = t.getnames()
+        assert not any(n.startswith("final") for n in names), names
