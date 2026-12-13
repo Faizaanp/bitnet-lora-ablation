@@ -369,3 +369,30 @@ So the largest delta entry is 1-6% of the rounding boundary: a naive merge into
 the native ternary checkpoint annihilates the fine-tuning signal. That is
 contribution A's claim, now with a number rather than an adjective. Preliminary
 — one adapter, 12 of its layers; the full Phase-2 run covers all of them.
+
+### 8.4 B1 progress after the resume (3 of 9)
+
+| run | epoch 1 | epoch 2 | epoch 3 | best | hours | adapter |
+|---|---|---|---|---|---|---|
+| `bitnet_r4_all_lr1e4` | 32.0 | 40.0 | 37.0 | **40.0** (ep 2) | 4.99 | 20.7 MB |
+| `bitnet_r8_all_lr1e4` | 36.0 | 48.0 | 44.0 | **48.0** (ep 2) | 5.22 | 41.3 MB |
+| `bitnet_r16_all_lr1e4` | 38.0 | 48.0 | 50.0 | **50.0** (ep 3) | 4.62 | 82.6 MB |
+
+All nine evaluations scored 100 examples with 0 timeouts and 0 db-missing.
+r16 was resumed from `checkpoint-300` after the stop, so its 4.62 h excludes the
+discarded 0.5 h.
+
+Reading: best-epoch EX rises with rank (40 < 48 < 50), but the r8→r16 gap is
+2 points at n=100 and one seed, and r16 only separates at epoch 3 while r4/r8
+peak at epoch 2. The defensible claim so far is "rank 8 or 16 clearly beats
+rank 4, and 16 may add a little"; B2's 3-seed full-dev runs decide it. The v1
+conclusion that rank 4 is optimal is contradicted at every epoch by both larger
+ranks.
+
+E58: `metrics.json` carries `final_val_loss: NaN` for r8 and r16 (r4 is 0.313).
+Validation loss is not used for selection (val-EX is) and does not affect the
+reported numbers, but NaN is invalid JSON per RFC 8259, so strict parsers will
+reject those files. Queued as a post-B1 fix: the eval-loss aggregation almost
+certainly averages over batches whose completion-only labels are all -100.
+Deliberately not touched mid-sweep, because editing the trainer during a
+5-hour run risks the run for a field nothing reads.
