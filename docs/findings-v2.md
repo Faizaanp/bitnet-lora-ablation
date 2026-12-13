@@ -414,9 +414,14 @@ What this means for the paper: the r4/r8 full-dev rows (if those configs are
 reported) must state which checkpoint produced them, and must not be compared
 as if they were best-epoch numbers. The likely winners (r16 now, r32 when it
 finishes on this runtime) have intact epoch saves, and B2's finalists are fresh
-runs, so the headline 3-seed numbers are unaffected — provided the runtime
-survives or the mirror is extended to epoch saves before B2. Extending
-`remote_weights.sh` is queued; it is not done mid-sweep.
+runs, so the headline 3-seed numbers are unaffected.
+
+E65 closes the cause: `remote_weights.sh` now packs `checkpoint_epoch*` into the
+same tarball as the newest step checkpoint, and `pack_checkpoint`/`restore_weights`
+carry them through a reclaim. Verified on the runtime: r16's archive contains
+`checkpoint_epoch1/2/3` and grew 227 MB -> 461 MB. Runs from here on (r32, the
+five remaining configs, and every B2 finalist) keep their best-epoch adapter
+even if the runtime dies.
 
 ### 8.4 B1 progress after the resume (3 of 9)
 
