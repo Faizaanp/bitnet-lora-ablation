@@ -41,3 +41,6 @@ Thumbs.db
 results/v2/supervisor.*
 
 results/v2/supervisor_status.md
+
+# Weight bundles: large binaries, mirrored on disk only
+results/v2/_download/*.tgz
