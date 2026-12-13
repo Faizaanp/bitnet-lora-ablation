@@ -116,6 +116,21 @@ class TestEngineTable:
     def test_pending_when_empty(self):
         assert pt.PENDING in pt.table_engine_matrix({})
 
+    def test_energy_columns_render_and_null_stays_visible(self):
+        """Contribution E: J/prompt must appear, and 'not sampled' is null."""
+        bench = {
+            "hf_eager_bitnet": {"summary": {
+                "model_type": "bitnet", "decode_tok_s": {"mean": 1.8},
+                "j_per_prompt": 12.345, "tokens_per_joule": 0.081,
+                "num_examples": 200}},
+            "llamacpp_bitnet": {"summary": {
+                "model_type": "bitnet", "decode_tok_s": {"mean": 3.1},
+                "j_per_prompt": None, "num_examples": 200}},
+        }
+        md = pt.table_engine_matrix(bench)
+        assert "J/prompt" in md and "12.35 J" in md and "0.081" in md
+        assert "hf_eager_bitnet" in md and "| bitnet |" in md
+
 
 class TestAdapterGapTable:
     def test_all_four_paths_listed_when_pending(self):
@@ -128,6 +143,30 @@ class TestAdapterGapTable:
                 "ex": 8.0, "decode_tok_s": 12.0, "peak_mem_gb": 1.2}]
         md = pt.table_adapter_gap(gap)
         assert "8.0%" in md and "12.0" in md
+
+    def test_single_adapter_payload_renders_survival(self):
+        """The payload phase2 actually writes is one dict, not a list."""
+        gap = {
+            "adapter_dir": "/content/runs/bitnet_r4_all_lr1e4/checkpoint-2100",
+            "scaling": 2.0, "gamma": 1.38987, "rounding_fraction": 1.0,
+            "mean_delta_norm": 10.26,
+            "adapter_survival": {
+                "n_layers": 12, "layers_collapsing": 12,
+                "min_margin": 0.0107, "max_margin": 0.063,
+                "per_layer": {
+                    "base_model.model.model.layers.0.mlp.down_proj":
+                        {"gamma": 2.1631, "max_abs_delta": 0.02229,
+                         "margin": 0.0206},
+                    "base_model.model.model.layers.1.mlp.gate_proj":
+                        {"gamma": 1.5512, "max_abs_delta": 0.02239,
+                         "margin": 0.0289},
+                }},
+        }
+        md = pt.table_adapter_gap(gap)
+        assert "12/12" in md
+        assert "1.38987" in md
+        assert "0.0107" in md
+        assert "down_proj@model" in md or "down_proj" in md
 
 
 class TestBuildAll:

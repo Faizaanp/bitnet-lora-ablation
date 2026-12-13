@@ -129,6 +129,16 @@ def table_significance(pair):
           _fmt(b.get("p_value"), 4), _fmt(r.get("p_value"), 4)]])
 
 
+def _short_layer(key):
+    """'...model.layers.9.self_attn.q_proj' -> 'L9.q_proj'."""
+    parts = str(key).split(".")
+    if "layers" in parts:
+        i = parts.index("layers")
+        if i + 1 < len(parts):
+            return f"L{parts[i + 1]}.{parts[-1]}"
+    return parts[-1]
+
+
 def table_engine_matrix(benchmarks):
     """Table 6: engine matrix (same checkpoints, same prompts)."""
     rows = []
@@ -136,20 +146,57 @@ def table_engine_matrix(benchmarks):
         s = (data or {}).get("summary", {})
         rows.append([
             path,
+            s.get("model_type", PENDING),
             _fmt((s.get("decode_tok_s") or {}).get("mean"), 1),
             _fmt((s.get("prefill_tok_s") or {}).get("mean"), 1),
             _fmt((s.get("first_token_latency_ms") or {}).get("mean"), 0, " ms"),
             _fmt((s.get("peak_memory_gb") or {}).get("mean"), 2, " GB"),
+            # Contribution E: null (not "0") when the path was not sampled.
+            _fmt(s.get("j_per_prompt"), 2, " J"),
+            _fmt(s.get("tokens_per_joule"), 3),
             s.get("num_examples", PENDING),
         ])
+    header = ["path", "model", "decode tok/s", "prefill tok/s", "TTFT",
+              "peak mem", "J/prompt", "tok/J", "n"]
     if not rows:
-        return _table(["path", "decode tok/s", "prefill tok/s", "TTFT", "peak mem", "n"],
-                      [[PENDING] * 6])
-    return _table(["path", "decode tok/s", "prefill tok/s", "TTFT", "peak mem", "n"], rows)
+        return _table(header, [[PENDING] * len(header)])
+    return _table(header, rows)
 
 
 def table_adapter_gap(gap):
-    """Table 7: adapter-kernel gap (Contribution A)."""
+    """Table 7: adapter-kernel gap (Contribution A).
+
+    Handles the current Phase-2 payload, which is one dict describing a single
+    adapter (gamma, rounding fraction, per-layer survival), as well as the older
+    list-of-paths shape. Iterating a dict here used to raise AttributeError the
+    first time Phase-2 wrote its artifact.
+    """
+    if isinstance(gap, dict) and ("adapter_survival" in gap or "gamma" in gap):
+        s = gap.get("adapter_survival") or {}
+        lay = s.get("per_layer") or {}
+        n = s.get("n_layers")
+        collapsing = s.get("layers_collapsing")
+        summary = _table(["quantity", "value"], [
+            ["adapter", gap.get("adapter_dir", PENDING)],
+            ["scaling (alpha/r)", _fmt(gap.get("scaling"), 3)],
+            ["gamma (ternary scale)", _fmt(gap.get("gamma"), 5)],
+            ["rounding fraction (|ΔW| < γ/2)",
+             _fmt(gap.get("rounding_fraction"), 4)],
+            ["layers collapsing",
+             f"{collapsing}/{n}" if n else PENDING],
+            ["margin min (max|ΔW| / (γ/2))", _fmt(s.get("min_margin"), 4)],
+            ["margin max (max|ΔW| / (γ/2))", _fmt(s.get("max_margin"), 4)],
+            ["mean ||ΔW||", _fmt(gap.get("mean_delta_norm"), 6)],
+        ])
+        if not lay:
+            return summary
+        worst = sorted(lay.items(), key=lambda kv: kv[1].get("margin", 0))[:5]
+        rows = [[_short_layer(k),
+                 _fmt(v.get("gamma"), 4), _fmt(v.get("max_abs_delta"), 5),
+                 _fmt(v.get("margin"), 4)] for k, v in worst]
+        return summary + "\n" + _table(
+            ["layer (lowest margins)", "gamma", "max|ΔW|", "margin"], rows)
+
     if not gap:
         return _table(["path", "format", "EX", "decode tok/s", "peak mem"],
                       [["A1 naive ternary merge", PENDING, PENDING, PENDING, PENDING],
