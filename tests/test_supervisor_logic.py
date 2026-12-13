@@ -127,7 +127,33 @@ class TestCheckpointRestoreRoundTrip:
         for name in ("checkpoint-100", "checkpoint-1000", "checkpoint-200",
                      "checkpoint_epoch3"):
             (d / name).mkdir(parents=True)
+            # E37: only complete Trainer checkpoints are candidates
+            (d / name / "trainer_state.json").write_text('{"global_step": 1}')
+            (d / name / "optimizer.pt").write_bytes(b"x")
         assert sup.newest_local_checkpoint(d).name == "checkpoint-1000"
+
+    def test_newest_local_checkpoint_skips_adapter_only(self, tmp_path):
+        """E37: a weights-only checkpoint would crash --resume with
+        ValueError on trainer_state.json, so it must not be selected."""
+        d = tmp_path / "run"
+        old = d / "checkpoint-300"
+        old.mkdir(parents=True)
+        (old / "trainer_state.json").write_text('{"global_step": 300}')
+        (old / "optimizer.pt").write_bytes(b"x")
+        newer = d / "checkpoint-600"
+        newer.mkdir(parents=True)
+        (newer / "adapter_model.safetensors").write_bytes(b"w")
+        (newer / "adapter_config.json").write_text("{}")
+        assert sup.newest_local_checkpoint(d).name == "checkpoint-300"
+
+    def test_none_when_every_checkpoint_is_adapter_only(self, tmp_path):
+        """Restoring nothing is correct: the run restarts cleanly."""
+        d = tmp_path / "run"
+        ck = d / "checkpoint-600"
+        ck.mkdir(parents=True)
+        (ck / "adapter_model.safetensors").write_bytes(b"w")
+        assert sup.newest_local_checkpoint(d) is None
+        assert sup.is_resumable_checkpoint(ck) is False
 
     def test_newest_local_checkpoint_none_when_empty(self, tmp_path):
         d = tmp_path / "run"

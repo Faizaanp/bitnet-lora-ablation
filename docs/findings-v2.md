@@ -274,3 +274,28 @@ Training was stopped on request. Nothing was lost that existed at the time:
 
 Cost note: the stop discarded ~1.1 h of r16 progress (6.14 s/it at step 660);
 everything else waits on GPU wall-clock, not on missing artifacts.
+
+### 8.1 E37 — the stop-time bundle was not resumable
+
+The download bundler filtered to `adapter_model.safetensors` + config, so the
+r16 checkpoints it produced (400/500/600) cannot be used with
+`trainer.train(resume_from_checkpoint=...)`: transformers raises
+`ValueError: Can't find a valid checkpoint` when `trainer_state.json` is
+absent, and without `optimizer.pt`/`scheduler.pt` the LR schedule and Adam
+moments would silently restart even if it loaded.
+
+Only `checkpoint-300` (pulled earlier by the supervisor's whole-directory
+mirror) is a complete Trainer checkpoint, so **r16 resumes from step 300, not
+600**: ~30 min of steps is replayed rather than lost. The adapter-only
+directories are preserved under `results/v2/colab_runs/_adapters_only/`
+(weights are valid; they are simply not resumable).
+
+Fixes landed:
+
+- `tools/bundle_checkpoints.sh` packs complete checkpoint directories and
+  prints `[NOT RESUMABLE]` with the missing filenames for any incomplete one.
+- `tools/supervisor.py:newest_local_checkpoint` now only returns checkpoints
+  where `is_resumable_checkpoint()` holds, and returns `None` when none
+  qualify, so a restore can never put `--resume` on a broken directory.
+- Tests: skip adapter-only, prefer the older complete one, return `None` when
+  every checkpoint is adapter-only.

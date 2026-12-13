@@ -281,14 +281,33 @@ def pack_checkpoint(ckpt_dir, out_tgz=None):
     return out
 
 
+def is_resumable_checkpoint(ckpt_dir):
+    """True only when Trainer can actually resume from this directory.
+
+    E37: a checkpoint holding adapter_model.safetensors but not
+    trainer_state.json/optimizer.pt cannot be resumed -- Trainer raises
+    ValueError on the missing trainer_state, so the run dies instead of
+    continuing. Restoring such a directory is worse than restoring none.
+    """
+    ckpt_dir = Path(ckpt_dir)
+    return ((ckpt_dir / "trainer_state.json").is_file()
+            and (ckpt_dir / "optimizer.pt").is_file())
+
+
 def newest_local_checkpoint(label_dir):
-    """Highest numeric checkpoint-* inside a mirrored run directory."""
+    """Highest numeric *resumable* checkpoint-* inside a mirrored run dir.
+
+    Returns None when no mirrored checkpoint is complete, so the caller
+    restores nothing and the run starts clean instead of resuming into a
+    ValueError.
+    """
     label_dir = Path(label_dir)
     if not label_dir.is_dir():
         return None
     ckpts = [d for d in label_dir.iterdir()
              if d.is_dir() and d.name.startswith("checkpoint-")
              and d.name.split("-")[-1].isdigit()]
+    ckpts = [c for c in ckpts if is_resumable_checkpoint(c)]
     if not ckpts:
         return None
     return sorted(ckpts, key=lambda p: int(p.name.split("-")[-1]))[-1]
