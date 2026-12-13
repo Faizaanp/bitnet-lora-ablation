@@ -299,3 +299,39 @@ Fixes landed:
   qualify, so a restore can never put `--resume` on a broken directory.
 - Tests: skip adapter-only, prefer the older complete one, return `None` when
   every checkpoint is adapter-only.
+
+### 8.2 Audit of the never-executed stages (E39-E47)
+
+Session resumed 2026-12-13: r16 restored from `checkpoint-300` and continued
+(322/2100 -> 572/2100 at 5.6-6.6 s/it). While it trained, a read-only audit
+covered the four modules that had never run on hardware (`b2_pipeline.py`,
+`phase2_runner.py`, `phase3_runner.py`, `benchmark_engines.py`) plus every
+module they import. Defects found and fixed, all reproduced locally or on the
+runtime before changing code:
+
+| ID | Defect | Consequence if unfixed |
+|---|---|---|
+| E39 | `benchmark_engines` wrote `benchmark_<path>.json`; phase2 expected `benchmark_<path>_<model>.json` | Qwen-eager overwrites BitNet-eager; skip-checks never match, so a reclaim re-benchmarks everything |
+| E41 | `phase2.stage_engines` read `p["llamacpp_bitnet"]`, which `plan()` never set | `KeyError` *after* every HF benchmark finished; adapter-gap never reached via `--stage all` |
+| E43 | both trainers resumed from the highest `checkpoint-N` by name | a reclaim during a save -> resume raises on missing `trainer_state.json`; `metrics.json` never written; supervisor retries the same directory forever |
+| E44 | `b2 --stage all` fell back to a stale `selection.json` when stage B failed | finalists trained for the wrong config, then "DONE" |
+| E42 | stage rc ignored; `main` returned 0 unconditionally | a 1-of-6 finalist roster is reported as a complete B2 |
+| E45 | llamacpp payload kept no record that it timed the base GGUF | reader may attribute un-merged timing to the fine-tuned adapter |
+| E46 | `conll2003` loads via script; `datasets 5.0.1` removed script support | Phase-3 extraction data never built, and the phase returned success with zero jobs |
+| E47 | `phase3.stage_eval` was a stub (`"trained (eval requires...)"`) | 16 jobs -> adapters -> no task metrics; contribution B unanswerable |
+
+Runtime evidence for E46: `datasets 5.0.1`, `conll2003` ->
+`RuntimeError: Dataset scripts are no longer supported`; `tomaarsen/conll2003`
+loads 14041/3250/3453 (the real splits), `PolyAI/banking77` loads 10003/3080.
+`prepare_tasks.CONLL_CANDIDATES` now tries parquet mirrors first.
+
+Verification: 238 tests (22 new) pass locally; all six changed modules were
+hash-matched onto the live runtime and `py_compile`d there without disturbing
+the training process; `conferencepaper.zip` was rebuilt so a reallocation
+cannot resurrect the old code.
+
+Deliberately not changed mid-sweep: the trained configuration (`--gamma` wiring
+for the adapter-gap headline, energy sampler wiring, llama.cpp greedy flag).
+They affect Phase-2 only and are queued as E48-E50; changing them now would
+either alter the running comparison or add untested flags to a path that has
+already been smoke-tested.
