@@ -119,13 +119,23 @@ def load_correctness(results_path: str) -> list:
 
 
 def load_row_keys(results_path: str) -> list:
-    """Row identity keys (question + db_id) used to verify that two eval
-    files describe the SAME examples in the SAME order before pairing
-    (E17 B#10: misaligned paired vectors give meaningless p-values)."""
+    """Row identity keys used to verify two eval files describe the same
+    examples in the same order before pairing (E17 B#10).
+
+    E59: prefer the evaluator's ``idx`` when present. Keying on
+    ``(question, db_id)`` raised on any repeated question, which aborted the
+    paired test for the whole study even though the rows were perfectly
+    alignable: idx is unique by construction and identical across files
+    produced from the same split. The text key remains the fallback for older
+    artifacts that predate the idx field.
+    """
     import json
     with open(results_path, encoding="utf-8") as f:
         rows = json.load(f)
-    keys = [(r.get("question", ""), r.get("db_id", "")) for r in rows]
+    if rows and all("idx" in r for r in rows):
+        keys = [(r["idx"], r.get("db_id", "")) for r in rows]
+    else:
+        keys = [(r.get("question", ""), r.get("db_id", "")) for r in rows]
     if len(set(keys)) != len(keys):
         raise RuntimeError(
             f"{results_path}: row keys are not unique — pairing unsafe"

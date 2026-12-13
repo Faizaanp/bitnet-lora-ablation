@@ -381,6 +381,9 @@ def stage_f(best):
             log(json.dumps(res, indent=2))
         except Exception as exc:  # noqa: BLE001
             log(f"[warn] pair test skipped: {exc}")
+            # E42: a skipped significance test is a missing paper artifact, not
+            # a success. Without this, B2 exits 0 with no stats_pair file.
+            FAILED.append(f"pair test skipped: {exc}")
     else:
         log("[skip] pair test: need both models' dev results")
 
