@@ -58,6 +58,7 @@ _apply_peft_torchao_guard()   # findings-v2 E11: peft 0.21 hard-raises on Colab'
 import config as cfg
 
 from completion_collator import CompletionOnlyCollator, verify_template_matches, completion_start_indices
+from checkpoint_utils import latest_resumable_checkpoint
 from train_callbacks import EpochEXCallback, build_sample, build_db_map
 
 
@@ -422,19 +423,12 @@ def train(args):
     print(f"  Starting training...\n")
 
     if args.resume:
-        last_ckpt = None
-        if os.path.isdir(args.output_dir):
-            cands = []
-            for d in os.listdir(args.output_dir):
-                if d.startswith("checkpoint-") and d.split("-")[-1].isdigit():
-                    cands.append(d)          # E17 B4: skip non-numeric dirs
-            if cands:
-                last_ckpt = os.path.join(
-                    args.output_dir,
-                    sorted(cands, key=lambda d: int(d.split("-")[-1]))[-1],
-                )
-            else:
-                print("  [resume] no numeric checkpoint-* dir; starting fresh")
+        # E43: never resume from a half-written checkpoint (see checkpoint_utils)
+        last_ckpt, skipped = latest_resumable_checkpoint(args.output_dir)
+        if skipped:
+            print(f"  [resume] ignored incomplete checkpoint(s): {', '.join(skipped)}")
+        if last_ckpt is None:
+            print("  [resume] no resumable checkpoint-* dir; starting fresh")
         print(f"  Resuming from: {last_ckpt}")
         train_result = trainer.train(resume_from_checkpoint=last_ckpt)
     else:

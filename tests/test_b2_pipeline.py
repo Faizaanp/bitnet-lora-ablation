@@ -91,3 +91,66 @@ def test_sweep_table_matches_b1_runner():
     b1 = (REPO / "notebooks" / "b1_local_runner.py").read_text()
     for label in bp.SWEEP:
         assert label in b1, f"{label} missing from b1_local_runner"
+
+
+# ---------------------------------------------------------------------------
+# E44: a failed selection must stop the pipeline, not silently reuse an old one
+# ---------------------------------------------------------------------------
+
+def test_all_stage_aborts_when_selection_is_missing(tmp_path, monkeypatch):
+    """No stale selection.json fallback in `all` mode; C/D/E/F never run."""
+    called = []
+
+    monkeypatch.setattr(bp, "ensure_dirs", lambda: None)
+    monkeypatch.setattr(bp, "RES", str(tmp_path))
+    monkeypatch.setattr(bp, "FAILED", [])
+    monkeypatch.setattr(bp, "stage_a", lambda: called.append("A"))
+    monkeypatch.setattr(bp, "stage_b", lambda allow_partial=False:
+                        called.append(("B", allow_partial)) or None)
+    monkeypatch.setattr(bp, "stage_c", lambda: called.append("C"))
+    monkeypatch.setattr(bp, "stage_d", lambda best: called.append("D"))
+    monkeypatch.setattr(bp, "stage_e", lambda best: called.append("E"))
+    monkeypatch.setattr(bp, "stage_f", lambda best: called.append("F"))
+    # a leftover winner from a previous session that must NOT be trusted
+    (tmp_path / "selection.json").write_text(
+        json.dumps({"best": {"run": "bitnet_r4_attn_lr1e4", "rank": 4,
+                             "modules": "attn", "lr": "1e-4"}}))
+    monkeypatch.setattr(sys, "argv", ["b2", "--stage", "all"])
+
+    assert bp.main() == 1
+    assert called == ["A", ("B", False)], called
+
+
+def test_explicit_stage_may_reuse_selection_json(tmp_path, monkeypatch):
+    """--stage E on its own is a resume, so the stored winner is legitimate."""
+    monkeypatch.setattr(bp, "ensure_dirs", lambda: None)
+    monkeypatch.setattr(bp, "RES", str(tmp_path))
+    monkeypatch.setattr(bp, "FAILED", [])
+    monkeypatch.setattr(bp, "stage_e", lambda best: None)
+    (tmp_path / "selection.json").write_text(
+        json.dumps({"best": {"run": "bitnet_r4_attn_lr1e4", "rank": 4,
+                             "modules": "attn", "lr": "1e-4"}}))
+    monkeypatch.setattr(sys, "argv", ["b2", "--stage", "E"])
+
+    assert bp.main() == 0
+
+
+def test_stage_b_refuses_partial_evidence(tmp_path, monkeypatch):
+    """8 of 9 finished runs evaluated is not a selection over 9 configs."""
+    monkeypatch.setattr(bp, "RES", str(tmp_path))
+    monkeypatch.setattr(bp, "RUNS", str(tmp_path / "runs"))
+    labels = list(bp.SWEEP)
+    for label in labels:
+        d = tmp_path / "runs" / label
+        d.mkdir(parents=True)
+        (d / "metrics.json").write_text("{}")
+    # only the first eight have a selection eval
+    for label in labels[:-1]:
+        d = tmp_path / "b1" / label
+        d.mkdir(parents=True)
+        (d / "eval_summary_val.json").write_text(json.dumps(
+            {"execution_accuracy": 30.0, "exact_match": 25.0,
+             "total_examples": 100}))
+
+    assert bp.stage_b() is None
+    assert bp.stage_b(allow_partial=True) is not None

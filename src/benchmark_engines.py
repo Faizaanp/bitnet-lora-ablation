@@ -207,9 +207,21 @@ def _per_example_row(call: dict, idx: int) -> dict:
     }
 
 
+def resolve_output_path(output_dir, path, model_type, output_file=None):
+    """Where a benchmark result is written.
+
+    E39: the default keeps the v1 name (`benchmark_<path>.json`), but phase2
+    needs one file per (path, model) pair -- otherwise BitNet-eager and
+    Qwen-eager both write `benchmark_hf_eager.json`, the second silently
+    replaces the first, and the orchestrator's exists-check never matches.
+    """
+    return os.path.join(output_dir, output_file or f"benchmark_{path}.json")
+
+
 def build_benchmark_payload(model_type: str, checkpoint: str, calls: list,
                             max_new_tokens: int = 128,
-                            warmup_examples: int = 3) -> dict:
+                            warmup_examples: int = 3,
+                            note: str | None = None) -> dict:
     """Build a benchmark JSON payload in the v1 ``benchmark_*.json`` schema."""
     metrics = compute_metrics(calls)
     summary = {
@@ -225,6 +237,8 @@ def build_benchmark_payload(model_type: str, checkpoint: str, calls: list,
         "peak_memory_gb": metrics["peak_memory_gb"],
         "total_generated_tokens": metrics["total_generated_tokens"],
     }
+    if note:
+        summary["note"] = note
     return {
         "summary": summary,
         "per_example": [
@@ -468,6 +482,11 @@ def main(argv=None):
     ap.add_argument("--spider_db_dir", default="",
                     help="recorded for provenance only; no EX scoring here")
     ap.add_argument("--output_dir", required=True)
+    ap.add_argument("--output_file", default=None,
+                    help="explicit output filename; defaults to "
+                         "benchmark_<path>.json. phase2_runner passes "
+                         "benchmark_<path>_<model_type>.json so that BitNet and "
+                         "Qwen eager runs cannot overwrite each other (E39).")
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--path", required=True,
@@ -526,9 +545,15 @@ def main(argv=None):
         calls=calls,
         max_new_tokens=args.max_new_tokens,
         warmup_examples=args.warmup,
+        # E45: this path times the base TQ2_0 GGUF; no adapter is merged, which
+        # is precisely the adapter-kernel gap (contribution A). Say so in the
+        # artifact instead of letting a reader assume fine-tuned timing.
+        note=("base TQ2_0 GGUF, no LoRA merged; timing only"
+              if args.path == "llamacpp" else None),
     )
     os.makedirs(args.output_dir, exist_ok=True)
-    out_path = os.path.join(args.output_dir, f"benchmark_{args.path}.json")
+    out_path = resolve_output_path(args.output_dir, args.path,
+                                   args.model_type, args.output_file)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     s = payload["summary"]

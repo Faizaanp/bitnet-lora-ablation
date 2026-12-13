@@ -30,6 +30,9 @@ DATA = "/content/data"
 DB = "/content/spider/database"
 RUNS = "/content/runs"
 RES = "/content/results"
+
+# Stage-level failures, so the phase cannot report success after a crash (E42).
+FAILED = []
 LLAMA_BIN = "/content/qvac-fabric-llm.cpp/build/bin/llama-cli"
 # The GGUF may live on local disk (tools/provision_llamacpp.sh) or on Drive from
 # earlier sessions. Check both rather than assuming one (E36).
@@ -97,6 +100,10 @@ def plan():
     if p["bitnet_checkpoint"] and p["llamacpp_binary"] and p["gguf"]:
         p["paths"].append("llamacpp_bitnet")
     p["adapter_gap"] = bool(p["bitnet_checkpoint"])
+    # E41: stage_engines reads this key, but plan() only appended the string to
+    # "paths" -- the KeyError fired after every HF benchmark had already run.
+    p["llamacpp_bitnet"] = bool(
+        p["bitnet_checkpoint"] and p["llamacpp_binary"] and p["gguf"])
     p["blocked_by_training"] = training_active()
     return p
 
@@ -131,18 +138,27 @@ def stage_engines(p):
                "--model_type", mt, "--checkpoint_dir", ckpt,
                "--data_dir", DATA, "--spider_db_dir", DB,
                "--output_dir", RES, "--n", "200", "--warmup", "3",
-               "--path", path]
-        run(cmd)
+               "--path", path,
+               # E39: without this, BitNet and Qwen eager both wrote
+               # benchmark_hf_eager.json and the second silently overwrote the
+               # first, while the skip-check above never matched.
+               "--output_file", os.path.basename(out)]
+        rc = run(cmd)
+        if rc != 0:
+            FAILED.append(f"{path}/{mt}: rc={rc}")
 
     if p["llamacpp_bitnet"]:
         out = os.path.join(RES, "benchmark_llamacpp_bitnet.json")
         if not os.path.isfile(out):
-            run([sys.executable, "-u", "src/benchmark_engines.py",
-                 "--model_type", "bitnet", "--checkpoint_dir",
-                 p["bitnet_checkpoint"], "--data_dir", DATA,
-                 "--output_dir", RES, "--n", "200", "--warmup", "3",
-                 "--path", "llamacpp", "--engine_binary", p["llamacpp_binary"],
-                 "--gguf", p["gguf"]])
+            rc = run([sys.executable, "-u", "src/benchmark_engines.py",
+                      "--model_type", "bitnet", "--checkpoint_dir",
+                      p["bitnet_checkpoint"], "--data_dir", DATA,
+                      "--output_dir", RES, "--n", "200", "--warmup", "3",
+                      "--path", "llamacpp", "--engine_binary", p["llamacpp_binary"],
+                      "--gguf", p["gguf"],
+                      "--output_file", os.path.basename(out)])
+            if rc != 0:
+                FAILED.append(f"llamacpp/bitnet: rc={rc}")
     else:
         log("[unavailable] llamacpp path: no TQ2_0 GGUF/binary on this runtime "
             "(spec §12 fallback — record explicitly, do not omit)")
@@ -187,6 +203,9 @@ def main():
         stage_engines(p)
     if args.stage in ("gap", "all"):
         stage_adapter_gap(p)
+    if FAILED:
+        log("\n[failed] " + "; ".join(FAILED))
+        return 1
     log("\nPhase-2 stage complete")
     return 0
 

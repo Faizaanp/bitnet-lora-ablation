@@ -72,6 +72,8 @@ class TestPlan:
         assert "llamacpp_bitnet" not in p["paths"]
         assert p["llamacpp_binary"] is None and p["gguf"] is None
         assert p["adapter_gap"] is True
+        # E41: stage_engines reads this key; plan() only listed the string path
+        assert p["llamacpp_bitnet"] is False
 
     def test_llamacpp_included_when_binary_and_gguf_present(self, tmp_path, monkeypatch):
         mk_run(tmp_path, "bitnet_r4_attn_lr1e4")
@@ -84,6 +86,7 @@ class TestPlan:
         monkeypatch.setattr(p2, "GGUF_CANDIDATES", [str(gguf)])
         monkeypatch.setattr(p2, "training_active", lambda: False)
         assert "llamacpp_bitnet" in p2.plan()["paths"]
+        assert p2.plan()["llamacpp_bitnet"] is True
 
     def test_nothing_runnable_without_checkpoints(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p2, "RUNS", str(tmp_path))
@@ -124,3 +127,53 @@ class TestPgrepPatterns:
         import inspect
         src = inspect.getsource(p2.training_active)
         assert "[b]1_local_runner" in src and "[t]rain_bitnet" in src
+
+
+class TestStageEngines:
+    """E41/E39: the stage that runs after hours of GPU work must not KeyError,
+    and each engine result must land in the filename phase2 later looks for.
+    """
+
+    def _plan(self, **over):
+        p = {"bitnet_checkpoint": "/ckpt", "qwen_checkpoint": "/qwen",
+             "llamacpp_binary": "/bin/llama-cli", "gguf": "/m.gguf",
+             "paths": ["hf_eager_bitnet"], "adapter_gap": True,
+             "llamacpp_bitnet": True, "blocked_by_training": False}
+        p.update(over)
+        return p
+
+    def test_runs_every_planned_path_without_keyerror(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
+
+        p2.stage_engines(self._plan())
+
+        names = [c[c.index("--output_file") + 1] for c in calls]
+        assert names == ["benchmark_hf_eager_bitnet.json",
+                         "benchmark_hf_compile_bitnet.json",
+                         "benchmark_hf_eager_qwen_4bit.json",
+                         "benchmark_llamacpp_bitnet.json"]
+
+    def test_skips_paths_that_already_produced_their_file(self, tmp_path, monkeypatch):
+        calls = []
+        (tmp_path / "benchmark_hf_eager_bitnet.json").write_text("{}")
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
+
+        p2.stage_engines(self._plan(llamacpp_bitnet=False))
+
+        names = [c[c.index("--output_file") + 1] for c in calls]
+        assert "benchmark_hf_eager_bitnet.json" not in names
+        assert p2.FAILED == []
+
+    def test_records_failed_job(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: 1)
+
+        p2.stage_engines(self._plan(llamacpp_bitnet=False))
+
+        assert p2.FAILED, "a non-zero engine run must not be reported as success"

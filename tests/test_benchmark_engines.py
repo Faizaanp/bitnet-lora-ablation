@@ -14,6 +14,30 @@ import benchmark_engines as be
 
 
 # ---------------------------------------------------------------------------
+# Output naming (E39): one file per (path, model), never a shared name
+# ---------------------------------------------------------------------------
+
+def test_default_output_path_keeps_v1_name():
+    assert be.resolve_output_path("/out", "hf_eager", "bitnet") == \
+        os.path.join("/out", "benchmark_hf_eager.json")
+
+
+def test_explicit_output_file_wins():
+    assert be.resolve_output_path("/out", "hf_eager", "qwen_4bit",
+                                  "benchmark_hf_eager_qwen_4bit.json") == \
+        os.path.join("/out", "benchmark_hf_eager_qwen_4bit.json")
+
+
+def test_bitnet_and_qwen_eager_do_not_collide():
+    a = be.resolve_output_path("/out", "hf_eager", "bitnet",
+                               "benchmark_hf_eager_bitnet.json")
+    b = be.resolve_output_path("/out", "hf_eager", "qwen_4bit",
+                               "benchmark_hf_eager_qwen_4bit.json")
+    assert a != b
+
+
+
+# ---------------------------------------------------------------------------
 # llama.cpp parsing
 # ---------------------------------------------------------------------------
 

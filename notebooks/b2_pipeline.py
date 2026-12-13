@@ -31,6 +31,9 @@ DATA = "/content/data"
 DB = "/content/spider/database"
 RUNS = "/content/runs"
 RES = "/content/results"
+
+# Stage-level failures, so a phase cannot report success after a crashed job (E42).
+FAILED = []
 SAMPLE = os.path.join(DATA, "val_sample_100.jsonl")
 
 ALL = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
@@ -134,7 +137,7 @@ def stage_a():
 # Stage B — selection table + best configuration
 # ---------------------------------------------------------------------------
 
-def stage_b():
+def stage_b(allow_partial=False):
     log("\n" + "=" * 70)
     log("  STAGE B — selection table")
     log("=" * 70)
@@ -168,6 +171,23 @@ def stage_b():
     if not rows:
         log("STAGE B: no selection evals yet — run stage A first")
         return None
+
+    # E44: a selection table built from a subset of the sweep is not a
+    # selection. Every run that finished training must have been evaluated,
+    # otherwise the "winner" can be the best of two survivors instead of the
+    # best of nine.
+    finished = [lbl for lbl in SWEEP
+                if os.path.isfile(os.path.join(RUNS, lbl, "metrics.json"))]
+    have = {r["run"] for r in rows}
+    missing = [lbl for lbl in finished if lbl not in have]
+    if missing:
+        msg = (f"STAGE B: {len(missing)} finished run(s) have no selection eval: "
+               f"{', '.join(missing)}")
+        if not allow_partial:
+            log(msg + "\n[stop] refusing to select on partial evidence "
+                      "(pass --allow-partial to override)")
+            return None
+        log("[warn] " + msg)
 
     rows.sort(key=lambda r: (-(r["val_ex"] or -1), r["run"]))
     md = ["| run | rank | modules | lr | val EX | val EM | best epoch | n | timeouts | db-missing |",
@@ -203,11 +223,13 @@ def stage_c():
         if os.path.isfile(os.path.join(out, "eval_summary_dev.json")):
             log(f"[skip] zero_shot_{mt}: summary exists")
             continue
-        run([sys.executable, "src/evaluate_spider.py",
-             "--checkpoint_dir", "/content/none", "--model_type", mt,
-             "--data_dir", DATA, "--spider_db_dir", DB,
-             "--output_dir", out, "--eval_split", "dev", "--max_examples", "0",
-             "--zero_shot", "--run_label", f"zero_shot_{mt}"])
+        rc = run([sys.executable, "src/evaluate_spider.py",
+                  "--checkpoint_dir", "/content/none", "--model_type", mt,
+                  "--data_dir", DATA, "--spider_db_dir", DB,
+                  "--output_dir", out, "--eval_split", "dev", "--max_examples", "0",
+                  "--zero_shot", "--run_label", f"zero_shot_{mt}"])
+        if rc != 0:
+            FAILED.append(f"zero_shot_{mt}: rc={rc}")
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +255,9 @@ def stage_d(best):
                "--output_dir", out, "--data_dir", DATA, "--spider_db_dir", DB]
         if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
             cmd.append("--resume")
-        run(cmd)
+        rc = run(cmd)
+        if rc != 0:
+            FAILED.append(f"{label}: train rc={rc}")
 
     for seed in SEEDS_QWEN:
         label = f"qwen_4bit_seed{seed}"
@@ -247,7 +271,9 @@ def stage_d(best):
                "--output_dir", out, "--data_dir", DATA, "--spider_db_dir", DB]
         if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
             cmd.append("--resume")
-        run(cmd)
+        rc = run(cmd)
+        if rc != 0:
+            FAILED.append(f"{label}: train rc={rc}")
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +300,9 @@ def stage_e(best):
         run_dir = os.path.join(RUNS, label)
         if not os.path.isfile(os.path.join(run_dir, "metrics.json")):
             log(f"[skip] {label}: training incomplete")
+            # E42: skipping is legitimate on a partial rerun, but it must not
+            # look like a complete finalist roster to any caller.
+            FAILED.append(f"{label}: no metrics.json (not evaluated)")
             continue
         out = os.path.join(RES, "b2", label)
         if os.path.isfile(os.path.join(out, "eval_summary_dev.json")):
@@ -304,10 +333,18 @@ def stage_f(best):
 
     runs = finalist_runs(best)
     by_model = {"bitnet": [], "qwen_4bit": []}
+    missing = []
     for label, mt, seed in runs:
         p = os.path.join(RES, "b2", label, "eval_summary_dev.json")
         if os.path.isfile(p):
             by_model[mt].append((label, json.load(open(p))))
+        else:
+            missing.append(label)
+    if missing:
+        # E42: aggregates over an incomplete roster are not the final numbers.
+        log(f"[warn] stage F: {len(missing)} finalist(s) without full-dev "
+            f"summary: {', '.join(missing)}")
+        FAILED.append(f"stage F incomplete roster ({len(missing)} missing)")
 
     agg = {}
     for mt, items in by_model.items():
@@ -350,17 +387,35 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
                     choices=["A", "B", "C", "D", "E", "F", "all"])
+    ap.add_argument("--allow-partial", action="store_true",
+                    help="accept a selection table that is missing runs which "
+                         "already have metrics.json (default: refuse)")
     args = ap.parse_args()
     ensure_dirs()
     best = None
+    selection_on_disk = os.path.join(RES, "selection.json")
+
     if args.stage in ("A", "all"):
         stage_a()
     if args.stage in ("B", "all"):
-        best = stage_b()
-    if best is None:
-        p = os.path.join(RES, "selection.json")
-        if os.path.isfile(p):
-            best = json.load(open(p)).get("best")
+        best = stage_b(allow_partial=args.allow_partial)
+        # E44: in `all` mode a failed/incomplete selection must stop the run.
+        # Previously a stale selection.json from an earlier session was loaded
+        # silently and stage D trained finalists for the wrong config, then
+        # reported DONE.
+        if best is None:
+            log("\n[stop] stage B produced no selection — refusing to continue "
+                "into C/D/E/F with a config that is not supported by this run's "
+                "selection evidence")
+            return 1
+
+    if best is None and args.stage in ("D", "E", "F"):
+        # Explicit single-stage invocation may reuse a previous selection.
+        if os.path.isfile(selection_on_disk):
+            best = json.load(open(selection_on_disk)).get("best")
+            if best:
+                log(f"[info] using selection.json best={best.get('run')}")
+
     if args.stage in ("C", "all"):
         stage_c()
     if best is None:
@@ -372,6 +427,9 @@ def main():
         stage_e(best)
     if args.stage in ("F", "all"):
         stage_f(best)
+    if FAILED:
+        log("\n[failed] " + "; ".join(FAILED))
+        return 1
     log(f"\nDONE stage={args.stage}")
     return 0
 
