@@ -7,6 +7,8 @@ cannot silently train on the wrong split.
 import importlib.util
 import json
 import sys
+
+import pytest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -157,3 +159,57 @@ class TestEvalCheckpointSelection:
 
     def test_none_when_nothing_complete(self, tmp_path):
         assert p3.best_checkpoint(str(tmp_path)) is None
+
+
+class TestGenerationHarness:
+    """E47's scoring path has never run; the slicing is where it would go wrong."""
+
+    def test_generate_returns_only_new_tokens(self):
+        torch = pytest.importorskip("torch")
+        seen = {}
+
+        class Tok:
+            pad_token_id = 0
+            eos_token_id = 1
+
+            def __call__(self, prompt, return_tensors=None, truncation=None,
+                         max_length=None):
+                return {"input_ids": torch.tensor([[5, 6, 7]])}
+
+            def decode(self, ids, skip_special_tokens=True):
+                seen["ids"] = ids.tolist()
+                return '{"entities": []}'
+
+        class Model:
+            device = "cpu"
+
+            def generate(self, **kw):
+                seen["kw"] = kw
+                return torch.tensor([[5, 6, 7, 8, 9]])
+
+        out = p3._generate(Model(), Tok(), "bitnet", "prompt")
+        assert out == '{"entities": []}'
+        assert seen["ids"] == [8, 9], seen["ids"]
+        assert seen["kw"]["do_sample"] is False
+
+    def test_generate_passes_pad_token_for_decoder_only_models(self):
+        torch = pytest.importorskip("torch")
+
+        class Tok:
+            pad_token_id = 0
+            eos_token_id = 1
+
+            def __call__(self, *a, **k):
+                return {"input_ids": torch.tensor([[5]])}
+
+            def decode(self, *a, **k):
+                return "x"
+
+        class Model:
+            device = "cpu"
+
+            def generate(self, **kw):
+                assert kw["pad_token_id"] == 0
+                return torch.tensor([[5, 9]])
+
+        assert p3._generate(Model(), Tok(), "bitnet", "p") == "x"

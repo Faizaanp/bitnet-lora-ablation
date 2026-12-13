@@ -311,10 +311,14 @@ def _generate(model, tokenizer, model_type, prompt, max_new_tokens=64):
     import torch
     enc = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
     enc = {k: v.to(model.device) for k, v in enc.items()}
+    # E66: `pad_token_id or eos_token_id` treats pad id 0 as absent and would
+    # pass eos instead; check for None explicitly.
+    pad_id = (tokenizer.pad_token_id if tokenizer.pad_token_id is not None
+              else tokenizer.eos_token_id)
     with torch.no_grad():
         out = model.generate(**enc, max_new_tokens=max_new_tokens,
                              do_sample=False, num_beams=1,
-                             pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id)
+                             pad_token_id=pad_id)
     new = out[0][enc["input_ids"].shape[1]:]
     return tokenizer.decode(new, skip_special_tokens=True)
 
