@@ -335,3 +335,37 @@ for the adapter-gap headline, energy sampler wiring, llama.cpp greedy flag).
 They affect Phase-2 only and are queued as E48-E50; changing them now would
 either alter the running comparison or add untested flags to a path that has
 already been smoke-tested.
+
+### 8.3 Phase-2 gaps closed, and the first adapter-gap measurement (E48-E51)
+
+E48 energy: `energy.py` existed and was never called, so the Pareto table would
+have shipped without energy numbers. `benchmark_engines` now samples NVML around
+the HF generation loop and writes `energy_j`, `mean_watts`, `j_per_prompt`,
+`tokens_per_joule` with an explicit scope string ("generation loop incl. warmup
+prompts"). The llamacpp path records null with reason "not sampled (CPU path)" —
+nvidia-smi would read an idle GPU there and the number would be fabricated.
+
+E49 gamma: the adapter-gap headline needs the ternary scale, which never reached
+`adapter_gap.py`. It now derives gamma as the element-weighted mean |W| over
+exactly the base tensors the adapter's `target_modules` touch.
+
+E50 base-model lookup: the weights may live in `/content/bitnet_bf16` (after
+provisioning) or only in the HF cache on a runtime that merely trained. The
+lookup checks both; a stop/reclaim that wiped `/content` was the trigger.
+
+E51 the metric itself was wrong. `rounding_fraction` alone is 100.00% for any
+realistic adapter (LoRA deltas are small by construction), which reads as a null
+result. The measurement is the margin `max|ΔW| / (γ/2)`, per layer, against
+per-tensor gamma. Measured on the real r4 adapter (`checkpoint-2100`) against
+the cached BF16 base weights, 12 sampled layers, gamma 1.4-2.2:
+
+| quantity | value |
+|---|---|
+| rounding_fraction | 1.0 |
+| layers collapsing | **12 / 12** |
+| margin min / max | **0.011 / 0.063** |
+
+So the largest delta entry is 1-6% of the rounding boundary: a naive merge into
+the native ternary checkpoint annihilates the fine-tuning signal. That is
+contribution A's claim, now with a number rather than an adjective. Preliminary
+— one adapter, 12 of its layers; the full Phase-2 run covers all of them.
