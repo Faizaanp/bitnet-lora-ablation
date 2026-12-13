@@ -29,6 +29,7 @@ LIST=$(mktemp)
 
 resumable=0
 adapters_only=0
+epoch_saves=0
 
 for d in */; do
   name=${d%/}
@@ -55,6 +56,14 @@ for d in */; do
       adapters_only=$((adapters_only+1))
     fi
   done
+
+  # E67: the epoch-level saves are what evaluation loads ("best epoch"), and
+  # they are adapter-only, so the checkpoint-N glob above never matches them.
+  for ck in "$name"/checkpoint_epoch* "$name"/final; do
+    [ -d "$ck" ] || continue
+    find "$ck" -maxdepth 1 -type f >> "$LIST"
+    epoch_saves=$((epoch_saves+1))
+  done
 done
 
 [ -f b1_batch.log ] && echo "b1_batch.log" >> "$LIST"
@@ -67,7 +76,7 @@ if [ ! -s "$LIST" ]; then
 fi
 
 tar czf "$OUT" -T "$LIST"
-echo "--- bundled: $resumable resumable checkpoint(s), $adapters_only weights-only"
+echo "--- bundled: $resumable resumable checkpoint(s), $adapters_only weights-only, $epoch_saves epoch save(s)"
 ls -la "$OUT"
 echo "--- per-run state:"
 tar tzf "$OUT" | awk -F/ 'NF>1{print $1"/"$2}' | sort -u
