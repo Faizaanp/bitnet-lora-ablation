@@ -1,0 +1,95 @@
+"""Choose the checkpoint to *evaluate* for a finished run.
+
+E55: every consumer assumed the trainer writes ``checkpoint_epoch{N}/`` and
+``final/``. It does not: the runs on disk contain only Trainer's
+``checkpoint-N/`` plus metrics at the run root. Phase-2's plan therefore
+reported zero runnable paths with a perfectly good r4 adapter sitting in
+``checkpoint-2100``, and B2 pointed evaluation at a ``final/`` directory that
+does not exist.
+
+Resolution order (first that holds a usable adapter wins):
+
+1. ``checkpoint_epoch{best_epoch}`` -- the callback-style epoch save, when a
+   run has one
+2. ``checkpoint-{step}`` where ``step`` is that epoch's entry in
+   ``eval_history.json`` (Trainer's save happens at the same boundary)
+3. ``final/``
+4. the highest numeric ``checkpoint-N`` that is complete enough to load
+5. the run directory itself (adapters saved in place)
+
+"Complete enough to load" means a non-empty ``adapter_model.safetensors`` and
+an ``adapter_config.json``. ``trainer_state.json`` is deliberately NOT required:
+it is only needed to resume, and a reclaim mid-save must not disqualify weights
+that are perfectly loadable for inference.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+ADAPTER_FILE = "adapter_model.safetensors"
+CONFIG_FILE = "adapter_config.json"
+
+
+def has_usable_adapter(path):
+    """True when ``path`` holds an adapter that PEFT can load."""
+    if not path or not os.path.isdir(path):
+        return False
+    weights = os.path.join(path, ADAPTER_FILE)
+    config = os.path.join(path, CONFIG_FILE)
+    try:
+        return (os.path.isfile(weights)
+                and os.path.getsize(weights) > 0
+                and os.path.isfile(config))
+    except OSError:
+        return False
+
+
+def best_epoch_from_history(run_dir):
+    """(epoch, val_ex, step) of the best val-EX entry, or (None, -1.0, None)."""
+    path = os.path.join(run_dir, "eval_history.json")
+    if not os.path.isfile(path):
+        return None, -1.0, None
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = json.load(f)
+    except Exception:  # noqa: BLE001 - a truncated history must not crash
+        return None, -1.0, None
+    best = None
+    for row in rows or []:
+        if row.get("val_ex", -1) > (best or {}).get("val_ex", -1):
+            best = row
+    if not best:
+        return None, -1.0, None
+    return best.get("epoch"), best.get("val_ex", -1.0), best.get("step")
+
+
+def numeric_checkpoints(run_dir):
+    """Numeric ``checkpoint-N`` dirs, highest first."""
+    if not os.path.isdir(run_dir):
+        return []
+    out = []
+    for name in os.listdir(run_dir):
+        if name.startswith("checkpoint-") and name.split("-")[-1].isdigit():
+            out.append(os.path.join(run_dir, name))
+    return sorted(out, key=lambda p: int(p.rsplit("-", 1)[1]), reverse=True)
+
+
+def select_eval_checkpoint(run_dir):
+    """Return ``(path, epoch, val_ex)``; ``path`` is None when nothing loads."""
+    epoch, val_ex, step = best_epoch_from_history(run_dir)
+
+    candidates = []
+    if epoch is not None:
+        candidates.append(os.path.join(run_dir, f"checkpoint_epoch{epoch}"))
+    if step is not None:
+        candidates.append(os.path.join(run_dir, f"checkpoint-{int(step)}"))
+    candidates.append(os.path.join(run_dir, "final"))
+    candidates.extend(numeric_checkpoints(run_dir))
+    candidates.append(run_dir)
+
+    for cand in candidates:
+        if has_usable_adapter(cand):
+            return cand, epoch, val_ex
+    return None, epoch, val_ex

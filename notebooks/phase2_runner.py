@@ -25,6 +25,18 @@ import subprocess
 import sys
 import time
 
+# E56: `colab exec -f <file>` executes the source without defining __file__,
+# so a path built from it raises NameError on the exact channel the supervisor
+# uses. Probe for the file instead of trusting where we think we are.
+_HERE = (os.path.dirname(os.path.abspath(__file__))
+         if "__file__" in globals() else os.getcwd())
+for _cand in (os.path.join(_HERE, "..", "src"), os.path.join(_HERE, "src"),
+              "/content/bitnet_v2/src"):
+    if os.path.isfile(os.path.join(_cand, "checkpoint_select.py")):
+        sys.path.insert(0, os.path.abspath(_cand))
+        break
+from checkpoint_select import select_eval_checkpoint  # noqa: E402
+
 REPO = "/content/bitnet_v2"
 DATA = "/content/data"
 DB = "/content/spider/database"
@@ -88,19 +100,9 @@ def training_active():
 
 
 def best_checkpoint(run_label):
-    """Highest-EX epoch checkpoint (spec §5.2), else final/."""
-    d = os.path.join(RUNS, run_label)
-    hist = os.path.join(d, "eval_history.json")
-    if os.path.isfile(hist):
-        try:
-            rows = json.load(open(hist))
-            best = max(rows, key=lambda h: h.get("val_ex", -1))
-            cand = os.path.join(d, f"checkpoint_epoch{best.get('epoch')}")
-            if os.path.isdir(cand):
-                return cand
-        except Exception:  # noqa: BLE001
-            pass
-    return os.path.join(d, "final")
+    """Evaluable checkpoint for a finished run (E55: shared selector)."""
+    path, _epoch, _ex = select_eval_checkpoint(os.path.join(RUNS, run_label))
+    return path or os.path.join(RUNS, run_label, "final")
 
 
 def plan():

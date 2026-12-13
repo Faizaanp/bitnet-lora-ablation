@@ -29,6 +29,18 @@ import subprocess
 import sys
 import time
 
+# E56: `colab exec -f <file>` executes the source without defining __file__,
+# so a path built from it raises NameError on the exact channel the supervisor
+# uses. Probe for the file instead of trusting where we think we are.
+_HERE = (os.path.dirname(os.path.abspath(__file__))
+         if "__file__" in globals() else os.getcwd())
+for _cand in (os.path.join(_HERE, "..", "src"), os.path.join(_HERE, "src"),
+              "/content/bitnet_v2/src"):
+    if os.path.isfile(os.path.join(_cand, "checkpoint_select.py")):
+        sys.path.insert(0, os.path.abspath(_cand))
+        break
+from checkpoint_select import select_eval_checkpoint  # noqa: E402
+
 REPO = "/content/bitnet_v2"
 DATA = "/content/data"
 RES = "/content/results/phase3"
@@ -100,29 +112,12 @@ def run(cmd, timeout=None):
 
 
 def best_checkpoint(run_dir):
-    """Checkpoint for scoring: best val-EX epoch from eval_history, else final.
+    """Evaluate the best-val-EX epoch (E55: shared selector).
 
-    Evaluation does NOT need trainer_state.json (only resuming does), but it
-    does need a complete adapter, so an empty file is rejected.
+    Kept as a thin wrapper so the Phase-3 code path and its tests stay readable.
     """
-    cands = []
-    hist = os.path.join(run_dir, "eval_history.json")
-    if os.path.isfile(hist):
-        try:
-            h = json.load(open(hist))
-            if h:
-                best = max(h, key=lambda r: r.get("val_ex", -1))
-                cands.append(os.path.join(run_dir, f"checkpoint_epoch{best.get('epoch')}"))
-        except Exception:  # noqa: BLE001
-            pass
-    cands.append(os.path.join(run_dir, "final"))
-    epochs = sorted(glob.glob(os.path.join(run_dir, "checkpoint_epoch*")))
-    cands.extend(reversed(epochs))
-    for c in cands:
-        f = os.path.join(c, "adapter_model.safetensors")
-        if os.path.isdir(c) and os.path.isfile(f) and os.path.getsize(f) > 0:
-            return c
-    return None
+    path, _epoch, _ex = select_eval_checkpoint(run_dir)
+    return path
 
 
 def build_task_splits(task, data_dir, val_frac=0.1, seed=42):

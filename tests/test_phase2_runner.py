@@ -27,9 +27,16 @@ def mk_run(root, label, epochs=(1, 2, 3), val_ex=(20.0, 33.0, 31.0), final=True)
     d = Path(root) / label
     d.mkdir(parents=True, exist_ok=True)
     for e in epochs:
-        (d / f"checkpoint_epoch{e}").mkdir(exist_ok=True)
+        ck = d / f"checkpoint_epoch{e}"
+        ck.mkdir(exist_ok=True)
+        # E55: selection now requires a loadable adapter, not just a directory
+        (ck / "adapter_model.safetensors").write_bytes(b"w")
+        (ck / "adapter_config.json").write_text("{}")
     if final:
-        (d / "final").mkdir(exist_ok=True)
+        fc = d / "final"
+        fc.mkdir(exist_ok=True)
+        (fc / "adapter_model.safetensors").write_bytes(b"w")
+        (fc / "adapter_config.json").write_text("{}")
     (d / "eval_history.json").write_text(json.dumps(
         [{"epoch": e, "val_ex": v} for e, v in zip(epochs, val_ex)]))
     return d

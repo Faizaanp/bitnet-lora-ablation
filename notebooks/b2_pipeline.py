@@ -26,6 +26,18 @@ import subprocess
 import sys
 import time
 
+# E56: `colab exec -f <file>` executes the source without defining __file__,
+# so a path built from it raises NameError on the exact channel the supervisor
+# uses. Probe for the file instead of trusting where we think we are.
+_HERE = (os.path.dirname(os.path.abspath(__file__))
+         if "__file__" in globals() else os.getcwd())
+for _cand in (os.path.join(_HERE, "..", "src"), os.path.join(_HERE, "src"),
+              "/content/bitnet_v2/src"):
+    if os.path.isfile(os.path.join(_cand, "checkpoint_select.py")):
+        sys.path.insert(0, os.path.abspath(_cand))
+        break
+from checkpoint_select import select_eval_checkpoint  # noqa: E402
+
 REPO = "/content/bitnet_v2"
 DATA = "/content/data"
 DB = "/content/spider/database"
@@ -78,25 +90,15 @@ def ensure_dirs():
 
 
 def model_ckpt_dir(run_label):
-    """Best epoch checkpoint for a B1 run, per spec 5.2 (highest val_ex).
+    """Best epoch checkpoint for a run (highest val_ex, spec 5.2).
 
-    Falls back to final/ when eval_history.json is missing.
+    E55: the trainer writes ``checkpoint-N`` directories, not
+    ``checkpoint_epoch{N}``/``final``. Delegating to the shared selector keeps
+    B2, Phase-2 and Phase-3 from disagreeing about which weights to evaluate.
     """
     d = os.path.join(RUNS, run_label)
-    hist_path = os.path.join(d, "eval_history.json")
-    best_epoch, best_ex = None, -1.0
-    if os.path.isfile(hist_path):
-        try:
-            for h in json.load(open(hist_path)):
-                if h.get("val_ex", -1) > best_ex:
-                    best_ex, best_epoch = h["val_ex"], h.get("epoch")
-        except Exception:
-            pass
-    if best_epoch is not None:
-        cand = os.path.join(d, f"checkpoint_epoch{best_epoch}")
-        if os.path.isdir(cand):
-            return cand, best_epoch, best_ex
-    return os.path.join(d, "final"), None, best_ex
+    path, epoch, best_ex = select_eval_checkpoint(d)
+    return path or os.path.join(d, "final"), epoch, best_ex
 
 
 # ---------------------------------------------------------------------------

@@ -136,6 +136,7 @@ class TestEvalCheckpointSelection:
             d = tmp_path / f"checkpoint_epoch{e}"
             d.mkdir()
             (d / "adapter_model.safetensors").write_bytes(b"w")
+            (d / "adapter_config.json").write_text("{}")
         (tmp_path / "eval_history.json").write_text(json.dumps(
             [{"epoch": 1, "val_ex": 10.0}, {"epoch": 2, "val_ex": 25.0},
              {"epoch": 3, "val_ex": 20.0}]))
@@ -145,9 +146,11 @@ class TestEvalCheckpointSelection:
         e3 = tmp_path / "checkpoint_epoch3"
         e3.mkdir()
         (e3 / "adapter_model.safetensors").write_bytes(b"")
+        (e3 / "adapter_config.json").write_text("{}")
         fin = tmp_path / "final"
         fin.mkdir()
         (fin / "adapter_model.safetensors").write_bytes(b"w")
+        (fin / "adapter_config.json").write_text("{}")
         (tmp_path / "eval_history.json").write_text(json.dumps(
             [{"epoch": 3, "val_ex": 30.0}]))
         assert p3.best_checkpoint(str(tmp_path)).endswith("final")

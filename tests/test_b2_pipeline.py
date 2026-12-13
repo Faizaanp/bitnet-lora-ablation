@@ -26,12 +26,20 @@ def load_pipeline():
 bp = load_pipeline()
 
 
+def _adapter(d):
+    """E55: selection requires a loadable adapter, not just a directory."""
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "adapter_model.safetensors").write_bytes(b"w")
+    (d / "adapter_config.json").write_text("{}")
+    return d
+
+
 def test_best_epoch_checkpoint_wins_over_final(tmp_path, monkeypatch):
     run_dir = tmp_path / "bitnet_r4_attn_lr1e4"
-    (run_dir / "final").mkdir(parents=True)
-    (run_dir / "checkpoint_epoch1").mkdir()
-    (run_dir / "checkpoint_epoch2").mkdir()
-    (run_dir / "checkpoint_epoch3").mkdir()
+    _adapter(run_dir / "final")
+    _adapter(run_dir / "checkpoint_epoch1")
+    _adapter(run_dir / "checkpoint_epoch2")
+    _adapter(run_dir / "checkpoint_epoch3")
     (run_dir / "eval_history.json").write_text(json.dumps([
         {"epoch": 1, "val_ex": 28.0},
         {"epoch": 2, "val_ex": 33.0},   # winner
@@ -46,7 +54,7 @@ def test_best_epoch_checkpoint_wins_over_final(tmp_path, monkeypatch):
 
 def test_falls_back_to_final_without_history(tmp_path, monkeypatch):
     run_dir = tmp_path / "x"
-    (run_dir / "final").mkdir(parents=True)
+    _adapter(run_dir / "final")
     monkeypatch.setattr(bp, "RUNS", str(tmp_path))
     ckpt, epoch, ex = bp.model_ckpt_dir("x")
     assert os.path.basename(ckpt) == "final"
@@ -56,7 +64,7 @@ def test_falls_back_to_final_without_history(tmp_path, monkeypatch):
 def test_missing_epoch_dir_falls_back(tmp_path, monkeypatch):
     """eval_history names an epoch whose dir was pruned -> use final/."""
     run_dir = tmp_path / "y"
-    (run_dir / "final").mkdir(parents=True)
+    _adapter(run_dir / "final")
     (run_dir / "eval_history.json").write_text(
         json.dumps([{"epoch": 3, "val_ex": 40.0}]))
     monkeypatch.setattr(bp, "RUNS", str(tmp_path))
