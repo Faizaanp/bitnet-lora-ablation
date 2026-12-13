@@ -388,14 +388,80 @@ def stage_f(best):
         log("[skip] pair test: need both models' dev results")
 
 
+def preflight():
+    """Read-only readiness report for a B2 launch (E63).
+
+    Run this at done=9 before spending ~40 GPU-hours: it resolves the actual
+    checkpoint each stage would load, shows which selection evals still need to
+    run, and checks the data files the evaluator needs. Returns the report and
+    a boolean "everything stage A needs is present".
+    """
+    runs = []
+    ready = True
+    for label in SWEEP:
+        run_dir = os.path.join(RUNS, label)
+        has_metrics = os.path.isfile(os.path.join(run_dir, "metrics.json"))
+        ckpt, epoch, ex = select_eval_checkpoint(run_dir)
+        sel_eval = os.path.isfile(
+            os.path.join(RES, "b1", label, "eval_summary_val.json"))
+        if has_metrics and not ckpt:
+            ready = False
+        runs.append({
+            "run": label,
+            "trained": has_metrics,
+            "checkpoint": os.path.basename(ckpt) if ckpt else None,
+            "best_epoch": epoch,
+            "best_val_ex": ex,
+            "selection_eval": sel_eval,
+        })
+
+    data = {name: os.path.isfile(os.path.join(DATA, name)) for name in
+            ("val_sample_100.jsonl", "spider_dev.jsonl")}
+    db_ok = os.path.isdir(DB)
+    trained = [r for r in runs if r["trained"]]
+    to_eval = [r["run"] for r in trained if not r["selection_eval"]]
+
+    selection = None
+    sel_path = os.path.join(RES, "selection.json")
+    if os.path.isfile(sel_path):
+        try:
+            selection = json.load(open(sel_path)).get("best")
+        except Exception:  # noqa: BLE001
+            selection = None
+
+    report = {
+        "b1_trained": len(trained),
+        "b1_expected": len(SWEEP),
+        "selection_evals_pending": to_eval,
+        "data": data,
+        "db_dir": db_ok,
+        "selection_on_disk": selection,
+        "finalists_when_selected": (
+            [r[0] for r in finalist_runs(selection)] if selection else None),
+        "runs": runs,
+    }
+    log("PREFLIGHT:\n" + json.dumps(report, indent=2))
+    ok = len(trained) == len(SWEEP) and all(data.values()) and db_ok and \
+        all(r["checkpoint"] for r in trained)
+    log("\n" + ("READY: all nine runs trained with loadable checkpoints; "
+                f"{len(to_eval)} selection eval(s) to run first."
+                if ok else
+                "NOT READY: see the run rows above (missing metrics.json, "
+                "missing checkpoint, or missing data file)."))
+    return report, ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
-                    choices=["A", "B", "C", "D", "E", "F", "all"])
+                    choices=["plan", "A", "B", "C", "D", "E", "F", "all"])
     ap.add_argument("--allow-partial", action="store_true",
                     help="accept a selection table that is missing runs which "
                          "already have metrics.json (default: refuse)")
     args = ap.parse_args()
+    if args.stage == "plan":
+        _report, ok = preflight()
+        return 0 if ok else 2
     ensure_dirs()
     best = None
     selection_on_disk = os.path.join(RES, "selection.json")

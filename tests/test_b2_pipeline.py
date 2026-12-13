@@ -162,3 +162,77 @@ def test_stage_b_refuses_partial_evidence(tmp_path, monkeypatch):
 
     assert bp.stage_b() is None
     assert bp.stage_b(allow_partial=True) is not None
+
+
+# ---------------------------------------------------------------------------
+# E63: preflight must say "not ready" rather than let B2 discover it at hour 3
+# ---------------------------------------------------------------------------
+
+def _trained_run(root, label, val_ex=(30.0, 40.0, 35.0), with_ckpt=True):
+    d = root / "runs" / label
+    d.mkdir(parents=True)
+    (d / "metrics.json").write_text("{}")
+    (d / "eval_history.json").write_text(json.dumps(
+        [{"epoch": i + 1, "step": (i + 1) * 700, "val_ex": v}
+         for i, v in enumerate(val_ex)]))
+    if with_ckpt:
+        ck = d / "checkpoint-1400"
+        ck.mkdir()
+        (ck / "adapter_model.safetensors").write_bytes(b"w")
+        (ck / "adapter_config.json").write_text("{}")
+    return d
+
+
+def _data(root):
+    d = root / "data"
+    d.mkdir(exist_ok=True)
+    for n in ("val_sample_100.jsonl", "spider_dev.jsonl"):
+        (d / n).write_text("{}")
+    (root / "db").mkdir(exist_ok=True)
+    return d
+
+
+def test_preflight_ready_when_all_nine_trained(tmp_path, monkeypatch):
+    monkeypatch.setattr(bp, "RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(bp, "RES", str(tmp_path / "res"))
+    monkeypatch.setattr(bp, "DATA", str(_data(tmp_path)))
+    monkeypatch.setattr(bp, "DB", str(tmp_path / "db"))
+    for label in bp.SWEEP:
+        _trained_run(tmp_path, label)
+    report, ok = bp.preflight()
+    assert ok is True
+    assert report["b1_trained"] == len(bp.SWEEP) == 9
+    assert report["selection_evals_pending"] == list(bp.SWEEP)
+    assert all(r["checkpoint"] == "checkpoint-1400" for r in report["runs"])
+
+
+def test_preflight_not_ready_when_a_run_has_no_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setattr(bp, "RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(bp, "RES", str(tmp_path / "res"))
+    monkeypatch.setattr(bp, "DATA", str(_data(tmp_path)))
+    monkeypatch.setattr(bp, "DB", str(tmp_path / "db"))
+    for label in bp.SWEEP:
+        _trained_run(tmp_path, label, with_ckpt=(label != "bitnet_r32_all_lr1e4"))
+    report, ok = bp.preflight()
+    assert ok is False
+    bad = [r for r in report["runs"] if r["checkpoint"] is None]
+    assert [r["run"] for r in bad] == ["bitnet_r32_all_lr1e4"]
+
+
+def test_preflight_not_ready_without_sample_manifest(tmp_path, monkeypatch):
+    monkeypatch.setattr(bp, "RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(bp, "RES", str(tmp_path / "res"))
+    monkeypatch.setattr(bp, "DATA", str(tmp_path / "data_missing"))
+    monkeypatch.setattr(bp, "DB", str(tmp_path / "db"))
+    for label in bp.SWEEP:
+        _trained_run(tmp_path, label)
+    _report, ok = bp.preflight()
+    assert ok is False
+
+
+def test_plan_stage_is_read_only_and_exits_by_readiness(tmp_path, monkeypatch):
+    monkeypatch.setattr(bp, "preflight", lambda: ({"runs": []}, False))
+    monkeypatch.setattr(sys, "argv", ["b2", "--stage", "plan"])
+    assert bp.main() == 2
+    monkeypatch.setattr(bp, "preflight", lambda: ({"runs": []}, True))
+    assert bp.main() == 0
