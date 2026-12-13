@@ -55,6 +55,38 @@ def table_rank_sweep(selection):
     return _table(["rank", "val EX", "val EM", "best epoch", "n", "run"], body)
 
 
+def table_rank_from_curves(curves):
+    """Table 1 fallback: render the rank rows that B1 has actually produced.
+
+    B2's selection.json does not exist until the whole sweep finishes, but the
+    per-run curves do. Showing three completed ranks with their epochs is more
+    honest than a bare PENDING cell, provided the caption says it is partial
+    and selection-sample-only.
+    """
+    runs = (curves or {}).get("runs") or {}
+    rows = []
+    for label, r in runs.items():
+        if r.get("modules") != "all" or r.get("rank") is None:
+            continue
+        rows.append(r)
+    rows.sort(key=lambda r: r.get("rank", 0))
+    if not rows:
+        return _table(["rank", "epochs (val EX)", "best epoch", "best val EX",
+                       "hours", "status"], [_pending_row(6)])
+    body = []
+    for r in rows:
+        curve = ", ".join(f"{v:.1f}" for v in r.get("val_ex") or [])
+        body.append([
+            f"r={r['rank']}", curve or PENDING,
+            r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,
+            _fmt(r.get("best_val_ex"), 1, "%"),
+            _fmt(r.get("wall_time_hours"), 2),
+            r.get("status", PENDING),
+        ])
+    return _table(["rank", "epochs (val EX)", "best epoch", "best val EX",
+                   "hours", "status"], body)
+
+
 def table_module_sweep(selection):
     """Table 2: target-module sweep at the SELECTED rank (lr 1e-4).
 
@@ -231,6 +263,7 @@ def _load(path):
 
 def build_all(results_dir):
     sel = _load(os.path.join(results_dir, "selection.json")) or {"rows": []}
+    curves = _load(os.path.join(results_dir, "b1_running_curves.json"))
     agg = _load(os.path.join(results_dir, "b2", "seed_aggregate.json"))
     pair = _load(os.path.join(results_dir, "b2", "stats_pair_best_qwen.json"))
     bench = {}
@@ -242,7 +275,11 @@ def build_all(results_dir):
 
     return {
         "table1_rank.md": ("## Table 1 — LoRA rank sweep (all modules, lr 1e-4, seed 42)\n\n"
-                           + table_rank_sweep(sel)),
+                           + (table_rank_sweep(sel) if sel.get("rows")
+                              else table_rank_from_curves(curves)
+                              + "\n\n_Partial: built from `b1_running_curves.json` "
+                                "because the sweep is still running; the selection "
+                                "table supersedes this once B2 stage B runs._")),
         "table2_modules.md": ("## Table 2 — Target-module sweep (lr 1e-4)\n\n"
                               + table_module_sweep(sel)),
         "table3_lr.md": ("## Table 3 — Learning-rate sweep (attention-only)\n\n"
