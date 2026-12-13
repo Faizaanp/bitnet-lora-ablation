@@ -36,7 +36,8 @@ for _cand in (os.path.join(_HERE, "..", "src"), os.path.join(_HERE, "src"),
     if os.path.isfile(os.path.join(_cand, "checkpoint_select.py")):
         sys.path.insert(0, os.path.abspath(_cand))
         break
-from checkpoint_select import select_eval_checkpoint  # noqa: E402
+from checkpoint_select import (  # noqa: E402
+    select_eval_checkpoint, selection_report)
 
 REPO = "/content/bitnet_v2"
 DATA = "/content/data"
@@ -149,6 +150,7 @@ def stage_b(allow_partial=False):
         if not os.path.isfile(p):
             continue
         s = json.load(open(p))
+        rep = selection_report(os.path.join(RUNS, label))
         epoch = None
         hist_p = os.path.join(RUNS, label, "eval_history.json")
         if os.path.isfile(hist_p):
@@ -169,6 +171,12 @@ def stage_b(allow_partial=False):
             "n": s.get("total_examples"),
             "ex_timeouts": s.get("ex_timeouts", 0),
             "db_missing": s.get("db_missing", 0),
+            # E64: say which weights produced this number. For runs whose
+            # epoch-level save was lost, the surviving checkpoint is not the
+            # best epoch and the row must not pretend otherwise.
+            "checkpoint": os.path.basename(rep["path"]) if rep["path"] else None,
+            "matches_best_epoch": rep["matches_best_epoch"],
+            "actual_step": rep["actual_step"],
         })
     if not rows:
         log("STAGE B: no selection evals yet — run stage A first")
@@ -201,6 +209,14 @@ def stage_b(allow_partial=False):
     best = rows[0]
     md += ["", f"**Selected:** `{best['run']}` — rank {best['rank']}, "
                f"{best['modules']}, lr {best['lr']}, val EX {best['val_ex']}%."]
+    mismatched = [r for r in rows if not r.get("matches_best_epoch", True)]
+    if mismatched:
+        md += ["", "_Checkpoint note:_ the following runs were evaluated from "
+               "their newest surviving checkpoint because the best-epoch save "
+               "was lost when a runtime died; their numbers are not directly "
+               "comparable to runs evaluated at their best epoch:"]
+        md += [f"- `{r['run']}`: best epoch {r['best_epoch']} but measured "
+               f"`{r['checkpoint']}`" for r in mismatched]
     out = os.path.join(RES, "selection.md")
     with open(out, "w") as f:
         f.write("# B1 Selection (locked 100-example val sample)\n\n"
@@ -398,20 +414,29 @@ def preflight():
     """
     runs = []
     ready = True
+    warnings = []
     for label in SWEEP:
         run_dir = os.path.join(RUNS, label)
         has_metrics = os.path.isfile(os.path.join(run_dir, "metrics.json"))
-        ckpt, epoch, ex = select_eval_checkpoint(run_dir)
+        rep = selection_report(run_dir)
+        ckpt = rep["path"]
         sel_eval = os.path.isfile(
             os.path.join(RES, "b1", label, "eval_summary_val.json"))
         if has_metrics and not ckpt:
             ready = False
+        if has_metrics and ckpt and not rep["matches_best_epoch"]:
+            warnings.append(
+                f"{label}: best epoch {rep['epoch']} is step "
+                f"{rep['expected_step']} but only step {rep['actual_step']} "
+                f"({os.path.basename(ckpt)}) is available")
         runs.append({
             "run": label,
             "trained": has_metrics,
             "checkpoint": os.path.basename(ckpt) if ckpt else None,
-            "best_epoch": epoch,
-            "best_val_ex": ex,
+            "best_epoch": rep["epoch"],
+            "best_val_ex": rep["val_ex"],
+            "actual_step": rep["actual_step"],
+            "matches_best_epoch": rep["matches_best_epoch"],
             "selection_eval": sel_eval,
         })
 
@@ -438,9 +463,12 @@ def preflight():
         "selection_on_disk": selection,
         "finalists_when_selected": (
             [r[0] for r in finalist_runs(selection)] if selection else None),
+        "checkpoint_warnings": warnings,
         "runs": runs,
     }
     log("PREFLIGHT:\n" + json.dumps(report, indent=2))
+    for w in warnings:
+        log(f"[warn] {w}")
     ok = len(trained) == len(SWEEP) and all(data.values()) and db_ok and \
         all(r["checkpoint"] for r in trained)
     log("\n" + ("READY: all nine runs trained with loadable checkpoints; "

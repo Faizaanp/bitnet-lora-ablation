@@ -98,3 +98,40 @@ def test_truncated_history_does_not_raise(tmp_path):
     epoch, ex, step = best_epoch_from_history(str(tmp_path))
     assert (epoch, ex, step) == (None, -1.0, None)
     assert select_eval_checkpoint(str(tmp_path))[0] is not None
+
+
+# ---------------------------------------------------------------------------
+# E64: a run whose best epoch was pruned must not be silently relabelled
+# ---------------------------------------------------------------------------
+
+def test_step_from_path():
+    from checkpoint_select import step_from_path
+    assert step_from_path("/runs/x/checkpoint-1400") == 1400
+    assert step_from_path("/runs/x/checkpoint_epoch2") is None
+    assert step_from_path("/runs/x/final") is None
+    assert step_from_path(None) is None
+
+
+def test_report_flags_missing_best_epoch_checkpoint(tmp_path):
+    """History says epoch 2 = step 1400, but only step 1300 survived."""
+    from checkpoint_select import selection_report
+    adapter(tmp_path / "checkpoint-1300")
+    (tmp_path / "eval_history.json").write_text(json.dumps([
+        {"epoch": 1, "step": 700, "val_ex": 36.0},
+        {"epoch": 2, "step": 1400, "val_ex": 48.0},
+        {"epoch": 3, "step": 2100, "val_ex": 44.0},
+    ]))
+    rep = selection_report(str(tmp_path))
+    assert rep["expected_step"] == 1400
+    assert rep["actual_step"] == 1300
+    assert rep["matches_best_epoch"] is False
+
+
+def test_report_accepts_epoch_level_save(tmp_path):
+    from checkpoint_select import selection_report
+    adapter(tmp_path / "checkpoint_epoch2")
+    (tmp_path / "eval_history.json").write_text(json.dumps(
+        [{"epoch": 2, "step": 1400, "val_ex": 48.0}]))
+    rep = selection_report(str(tmp_path))
+    assert rep["actual_step"] is None
+    assert rep["matches_best_epoch"] is True

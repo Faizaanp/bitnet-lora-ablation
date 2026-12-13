@@ -236,3 +236,19 @@ def test_plan_stage_is_read_only_and_exits_by_readiness(tmp_path, monkeypatch):
     assert bp.main() == 2
     monkeypatch.setattr(bp, "preflight", lambda: ({"runs": []}, True))
     assert bp.main() == 0
+
+
+def test_preflight_warns_when_best_epoch_adapter_is_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(bp, "RUNS", str(tmp_path / "runs"))
+    monkeypatch.setattr(bp, "RES", str(tmp_path / "res"))
+    monkeypatch.setattr(bp, "DATA", str(_data(tmp_path)))
+    monkeypatch.setattr(bp, "DB", str(tmp_path / "db"))
+    for label in bp.SWEEP:
+        d = _trained_run(tmp_path, label)
+        # keep only step 1300 while history's best epoch is step 1400
+        (d / "checkpoint-1400").rename(d / "checkpoint-1300")
+    report, ok = bp.preflight()
+    assert ok is True, "a mismatch is a warning, not a missing artifact"
+    assert report["checkpoint_warnings"], report
+    assert all(r["matches_best_epoch"] is False
+               for r in report["runs"] if r["trained"])

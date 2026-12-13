@@ -93,3 +93,41 @@ def select_eval_checkpoint(run_dir):
         if has_usable_adapter(cand):
             return cand, epoch, val_ex
     return None, epoch, val_ex
+
+
+def step_from_path(path):
+    """Numeric step encoded in a Trainer dir name, else None.
+
+    ``checkpoint-1400`` -> 1400; ``checkpoint_epoch2`` / ``final`` -> None
+    (those are epoch-level saves, not step-level ones).
+    """
+    if not path:
+        return None
+    name = os.path.basename(path)
+    if name.startswith("checkpoint-") and name.split("-")[-1].isdigit():
+        return int(name.split("-")[-1])
+    return None
+
+
+def selection_report(run_dir):
+    """What evaluation would load, and whether it matches the best epoch.
+
+    E64: the weight mirror only carried ``checkpoint-N``; the callback's
+    ``checkpoint_epoch{N}`` directories were lost when a runtime died. A run
+    whose best epoch was 2 can then be evaluated at the final step while still
+    being labelled "best epoch 2" - a silent multi-point misattribution. The
+    mismatch is reported rather than assumed away.
+    """
+    path, epoch, val_ex = select_eval_checkpoint(run_dir)
+    expected_step = best_epoch_from_history(run_dir)[2]
+    actual_step = step_from_path(path)
+    return {
+        "path": path,
+        "epoch": epoch,
+        "val_ex": val_ex,
+        "expected_step": expected_step,
+        "actual_step": actual_step,
+        # None on either side means an epoch-level save: not a mismatch.
+        "matches_best_epoch": (expected_step is None or actual_step is None
+                               or expected_step == actual_step),
+    }

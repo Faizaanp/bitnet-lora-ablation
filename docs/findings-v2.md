@@ -382,6 +382,42 @@ had 273 test functions at that commit and the count is 275 now (two sweep-pin
 tests added). pytest reports one case per function here; there is no
 parametrisation to explain the difference.
 
+### 8.5 E64 — the best-epoch adapter was lost for two runs
+
+The epoch callback does write `checkpoint_epoch{N}`, but the weight mirror only
+ever carried `checkpoint-N`. When the runtime died, the epoch-level saves died
+with it; on restore the runs had only Trainer's step checkpoints, and
+`save_total_limit=3` had already pruned everything except the last three.
+
+Consequence, measured by the new B2 preflight on the live runtime:
+
+| run | best epoch | step of best | available | matches? |
+|---|---|---|---|---|
+| r4 | 2 | 1400 | `checkpoint-2100` | **no** (epoch 3, 37.0) |
+| r8 | 2 | 1400 | `checkpoint-1300` | **no** (late epoch 1) |
+| r16 | 3 | 2100 | `checkpoint_epoch3` | yes |
+
+r16 is exact because it finished on the current runtime, which still has its
+epoch save. r4 and r8 cannot be evaluated at their best epoch: those adapters
+are gone, not merely misplaced.
+
+Mitigations landed:
+
+- `checkpoint_select.selection_report()` returns the step the selected
+  checkpoint actually encodes and whether it matches the best epoch.
+- `b2 --stage plan` prints a warning per mismatched run and includes
+  `checkpoint_warnings` in the report, so the launch is never silent about it.
+- `stage_b` records `checkpoint`, `actual_step` and `matches_best_epoch` per
+  row, and `selection.md` carries a note naming the affected runs.
+
+What this means for the paper: the r4/r8 full-dev rows (if those configs are
+reported) must state which checkpoint produced them, and must not be compared
+as if they were best-epoch numbers. The likely winners (r16 now, r32 when it
+finishes on this runtime) have intact epoch saves, and B2's finalists are fresh
+runs, so the headline 3-seed numbers are unaffected — provided the runtime
+survives or the mirror is extended to epoch saves before B2. Extending
+`remote_weights.sh` is queued; it is not done mid-sweep.
+
 ### 8.4 B1 progress after the resume (3 of 9)
 
 | run | epoch 1 | epoch 2 | epoch 3 | best | hours | adapter |
