@@ -240,7 +240,28 @@ obtainable. Nothing is lost — the pipeline is idempotent and resumable.
 | 2026-12-12 | B1 r4 + r8 complete, r16 partial; server-restart losses | 2.4 runs | 428.27 → 385.30 |
 | 2026-12-13 | user-requested stop (weights downloaded); resume 13:39, r16 complete, r32 to step 1400 | ~2.2 runs | 385.30 → 362.84 |
 | 2026-12-14 | resumed 13:39; r32 complete (52.0), r4_attn in flight | 1 run in flight | 362.84 → 351.58 (at 16:10, run active) |
-| | | **remaining at last reading** | **351.58** |
+| | | **remaining at last reading** | **341.34** (2026-12-14 21:45) |
+
+### Budget forecast (measured rates, 2026-12-14)
+
+Basis, from what the runs actually cost so far: BitNet sweep run ≈ 4.5-5.2 h;
+100-example eval ≈ 19 min; CU burn 2.73/h.
+
+| Remaining block | Estimate |
+|---|---|
+| B1: r4_mlp remainder + 3 LR configs | ~17 h ≈ 46 CU |
+| B2 stage A: 9 selection evals (100 ex) | ~3 h ≈ 8 CU |
+| B2 stage C: 2 zero-shot evals (1034 ex) | ~6.5 h ≈ 18 CU |
+| B2 stage D: 2 BitNet seeds + 3 Qwen seeds | ~17 h ≈ 46 CU |
+| B2 stage E: 6 full-dev evals (1034 ex) | ~20 h ≈ 55 CU |
+| Phase-2 engine matrix + energy + gap | ~3-5 h ≈ 11 CU |
+| Phase-3: 16 task runs (2 epochs, tasks smaller) | ~10-15 h ≈ 34 CU |
+| **total** | **~77-85 h ≈ 210-232 CU** |
+
+Balance 341 CU leaves ~110 CU headroom, so the remaining study is affordable
+at the current burn rate, but B2 is the expensive half and the estimate assumes
+no wasted runs. Any re-run of a BitNet finalist costs ~13 CU. Phase-2 must run
+when training is idle (its runner refuses otherwise), so it cannot overlap B2.
 
 ---
 
