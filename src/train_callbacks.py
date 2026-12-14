@@ -156,6 +156,19 @@ class EpochEXCallback(TrainerCallback):
         if epoch is None:
             epoch = 1.0
         epoch_i = max(1, int(epoch))
+
+        # E69: save the epoch adapter BEFORE scoring. An epoch evaluation takes
+        # ~19 min of generation; if the runtime dies inside it, saving afterwards
+        # loses both the score and the adapter, which is what happened to r32's
+        # epoch 2. Saving first means the weights always exist and the score can
+        # be recomputed from them later.
+        ckpt_dir = os.path.join(self.output_dir, f"checkpoint_epoch{epoch_i}")
+        os.makedirs(ckpt_dir, exist_ok=True)
+        # PEFT-wrapped model -> save_pretrained writes adapter-only artifacts.
+        model.save_pretrained(ckpt_dir)
+        # always ship the tokenizer with the checkpoint (E17 B2)
+        self.tokenizer.save_pretrained(ckpt_dir)
+
         t0 = time.time()
         ex, stats = self._val_ex(model)
         entry = {
@@ -173,13 +186,6 @@ class EpochEXCallback(TrainerCallback):
               f"({stats['scored']} scored, {stats['timeouts']} timeouts, "
               f"{stats['db_missing']} db-missing; "
               f"{entry['eval_time_sec']}s)\n")
-
-        ckpt_dir = os.path.join(self.output_dir, f"checkpoint_epoch{epoch_i}")
-        os.makedirs(ckpt_dir, exist_ok=True)
-        # PEFT-wrapped model -> save_pretrained writes adapter-only artifacts.
-        model.save_pretrained(ckpt_dir)
-        # always ship the tokenizer with the checkpoint (E17 B2)
-        self.tokenizer.save_pretrained(ckpt_dir)
 
         with open(os.path.join(self.output_dir, "eval_history.json"), "w") as f:
             json.dump(self.history, f, indent=2)

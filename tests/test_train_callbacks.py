@@ -191,3 +191,52 @@ def test_history_merges_across_resume(workspace):
     hist = json.loads((out / "eval_history.json").read_text())
     epochs = [h["epoch"] for h in hist]
     assert epochs == [1, 2], "pre-resume epoch preserved, new epoch appended"
+
+
+class TestEpochSavePrecedesScoring:
+    """E69: a kill during the ~19 min epoch eval must not lose the adapter.
+
+    r32's epoch-2 score and adapter were both lost when the runtime was stopped
+    mid-evaluation, because the callback saved the adapter only after scoring.
+    """
+
+    def _cb(self, tmp_path, val_fn):
+        from train_callbacks import EpochEXCallback
+        cb = EpochEXCallback(tokenizer=_Tok(), sample=[], db_map={},
+                             output_dir=str(tmp_path))
+        cb._val_ex = val_fn
+        return cb
+
+    def test_adapter_saved_even_when_evaluation_raises(self, tmp_path):
+        import pytest as _pytest
+        cb = self._cb(tmp_path, lambda m: (_ for _ in ()).throw(RuntimeError("boom")))
+        class State:
+            epoch = 2.0
+            global_step = 1400
+        with _pytest.raises(RuntimeError):
+            cb.on_epoch_end(None, State(), None, model=_Model(), tokenizer=_Tok())
+        assert (tmp_path / "checkpoint_epoch2" / "adapter_model.safetensors").exists()
+        assert not (tmp_path / "eval_history.json").exists()
+
+    def test_history_written_after_successful_eval(self, tmp_path):
+        cb = self._cb(tmp_path, lambda m: (42.0, {"timeouts": 0,
+                                                  "db_missing": 0, "scored": 100}))
+        class State:
+            epoch = 1.0
+            global_step = 700
+        cb.on_epoch_end(None, State(), None, model=_Model(), tokenizer=_Tok())
+        hist = json.loads((tmp_path / "eval_history.json").read_text())
+        assert hist[0]["val_ex"] == 42.0
+        assert (tmp_path / "checkpoint_epoch1" / "adapter_model.safetensors").exists()
+
+
+class _Model:
+    def save_pretrained(self, path):
+        os.makedirs(path, exist_ok=True)
+        with open(os.path.join(path, "adapter_model.safetensors"), "wb") as f:
+            f.write(b"w")
+
+
+class _Tok:
+    def save_pretrained(self, path):
+        pass
