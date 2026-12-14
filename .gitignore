@@ -47,3 +47,6 @@ results/v2/_download/*.tgz
 
 # supervisor runtime heartbeat (changes every poll)
 results/v2/supervisor_heartbeat.txt
+
+# downloaded JSON artifact snapshots (large)
+results/v2/_download/artifacts_20261214_2300/
