@@ -115,6 +115,57 @@ def table_rank_from_curves(curves):
 MODULE_SWEEP_ANCHOR_RANK = 4
 
 
+def _curve_text(r):
+    return ", ".join(
+        (f"{v:.1f}" if isinstance(v, (int, float)) else "—")
+        for v in (r.get("val_ex") or []))
+
+
+def table_module_from_curves(curves):
+    """Table 2 fallback from B1 curves while the selection pass has not run."""
+    runs = (curves or {}).get("runs") or {}
+    rows = [r for r in runs.values()
+            if r.get("rank") == MODULE_SWEEP_ANCHOR_RANK
+            and str(r.get("lr")) == "1e-4"
+            and r.get("modules") in ("all", "attn", "mlp")]
+    order = {"all": 0, "attn": 1, "mlp": 2}
+    rows.sort(key=lambda r: order.get(r.get("modules"), 9))
+    headers = ["target modules", "epochs (val EX)", "best epoch",
+               "best val EX", "hours", "status"]
+    if not rows:
+        return _table(headers, [_pending_row(len(headers))])
+    body = [[r.get("modules"), _curve_text(r),
+             r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,
+             _fmt(r.get("best_val_ex"), 1, "%"),
+             _fmt(r.get("wall_time_hours"), 2),
+             r.get("status", PENDING)] for r in rows]
+    return _table(headers, body)
+
+
+def table_lr_from_curves(curves):
+    """Table 3 fallback from B1 curves while the selection pass has not run."""
+    runs = (curves or {}).get("runs") or {}
+    rows = [r for r in runs.values()
+            if r.get("modules") == "attn"
+            and r.get("rank") == MODULE_SWEEP_ANCHOR_RANK]
+
+    def key(r):
+        try:
+            return float(r.get("lr"))
+        except (TypeError, ValueError):
+            return 9.9
+    rows.sort(key=key)
+    headers = ["learning rate", "epochs (val EX)", "best epoch",
+               "best val EX", "status"]
+    if not rows:
+        return _table(headers, [_pending_row(len(headers))])
+    body = [[str(r.get("lr")), _curve_text(r),
+             r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,
+             _fmt(r.get("best_val_ex"), 1, "%"),
+             r.get("status", PENDING)] for r in rows]
+    return _table(headers, body)
+
+
 def table_module_sweep(selection):
     """Table 2: target-module ablation, anchored at rank 4 (lr 1e-4).
 
@@ -321,14 +372,25 @@ def build_all(results_dir):
                               + "\n\n_Partial: built from `b1_running_curves.json` "
                                 "because the sweep is still running; the selection "
                                 "table supersedes this once B2 stage B runs._")),
-        "table2_modules.md": ("## Table 2 — Target-module ablation at rank 4 "
+        "table2_modules.md": ("## Table 2 - Target-module ablation at rank 4 "
                               "(lr 1e-4, seed 42)\n\n"
-                              + table_module_sweep(sel)
+                              + (table_module_sweep(sel) if sel.get("rows") else
+                                 table_module_from_curves(curves)
+                                 + "\n\n_Partial: built from "
+                                   "`b1_running_curves.json` while the sweep "
+                                   "runs; the selection table supersedes it._")
                               + "\n\n_Anchor: r=4 by design, so modules vary one "
                                 "at a time. The selected configuration is "
                                 "Table 1's result, not this table's._"),
-        "table3_lr.md": ("## Table 3 — Learning-rate sweep (r4-attn, seed 42)\n\n"
-                         + table_lr_sweep(sel)),
+        "table3_lr.md": ("## Table 3 - Learning-rate sweep (r4-attn, seed 42)\n\n"
+                         + (table_lr_sweep(sel) if any(
+                             r.get("modules") == "attn"
+                             and r.get("rank") == MODULE_SWEEP_ANCHOR_RANK
+                             for r in sel.get("rows", [])) else
+                            table_lr_from_curves(curves)
+                            + "\n\n_Partial: built from `b1_running_curves.json` "
+                              "while the sweep runs; the selection table "
+                              "supersedes it._")),
         "table4_finalists.md": ("## Table 4 — Finalists on full Spider dev (n=1034)\n\n"
                                 + table_finalists(agg)),
         "table5_significance.md": ("## Table 5 — Paired significance tests\n\n"

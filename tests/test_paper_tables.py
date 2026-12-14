@@ -262,3 +262,45 @@ def test_rank_row_on_wrong_checkpoint_is_footnoted():
     assert "r=4 †" in md and "r=32 †" not in md
     assert "checkpoint-2100" in md
     assert "B1 per-epoch curve is the selection evidence" in md
+
+
+def test_module_table_falls_back_to_curves():
+    curves = {"runs": {
+        "bitnet_r4_all_lr1e4": {"rank": 4, "modules": "all", "lr": "1e-4",
+            "val_ex": [32.0, 40.0, 37.0], "best_epoch": 2,
+            "best_val_ex": 40.0, "wall_time_hours": 4.99, "status": "COMPLETE"},
+        "bitnet_r4_attn_lr1e4": {"rank": 4, "modules": "attn", "lr": "1e-4",
+            "val_ex": [23.0, 26.0, 24.0], "best_epoch": 2,
+            "best_val_ex": 26.0, "wall_time_hours": 4.46, "status": "COMPLETE"},
+        "bitnet_r16_all_lr1e4": {"rank": 16, "modules": "all", "lr": "1e-4",
+            "val_ex": [38.0], "best_epoch": 1, "best_val_ex": 38.0,
+            "wall_time_hours": 4.6, "status": "COMPLETE"},
+    }}
+    md = pt.table_module_from_curves(curves)
+    assert "40.0%" in md and "26.0%" in md
+    assert "r=16" not in md and "38.0" not in md
+    assert md.index("| all |") < md.index("| attn |")
+
+
+def test_lr_table_falls_back_to_curves():
+    curves = {"runs": {
+        "bitnet_r4_attn_lr1e4": {"rank": 4, "modules": "attn", "lr": "1e-4",
+            "val_ex": [23.0, 26.0], "best_epoch": 2, "best_val_ex": 26.0,
+            "status": "COMPLETE"},
+        "bitnet_r8_all_lr1e4": {"rank": 8, "modules": "all", "lr": "1e-4",
+            "val_ex": [36.0], "best_epoch": 1, "best_val_ex": 36.0,
+            "status": "COMPLETE"},
+    }}
+    md = pt.table_lr_from_curves(curves)
+    assert "26.0%" in md and "| 1e-4 |" in md
+    assert "36.0" not in md
+
+
+def test_build_all_uses_curve_fallback_when_no_selection(tmp_path):
+    (tmp_path / "b1_running_curves.json").write_text(json.dumps({"runs": {
+        "bitnet_r4_all_lr1e4": {"rank": 4, "modules": "all", "lr": "1e-4",
+            "val_ex": [32.0, 40.0], "best_epoch": 2, "best_val_ex": 40.0,
+            "wall_time_hours": 4.99, "status": "COMPLETE"}}}))
+    tables = pt.build_all(str(tmp_path))
+    assert "40.0%" in tables["table2_modules.md"]
+    assert "Partial" in tables["table2_modules.md"]

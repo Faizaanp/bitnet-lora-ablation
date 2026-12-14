@@ -1,4 +1,7 @@
-## Table 3 — Learning-rate sweep (r4-attn, seed 42)
+## Table 3 - Learning-rate sweep (r4-attn, seed 42)
 
-| learning rate | val EX | val EM | best epoch | n |
+| learning rate | epochs (val EX) | best epoch | best val EX | status |
 |---|---|---|---|---|
+| 1e-4 | 23.0, 26.0, 24.0 | 2 | 26.0% | COMPLETE |
+
+_Partial: built from `b1_running_curves.json` while the sweep runs; the selection table supersedes it._
