@@ -255,3 +255,18 @@ class TestEpochSaveMirroring:
         with tarfile.open(tgz) as t:
             names = t.getnames()
         assert not any(n.startswith("final") for n in names), names
+
+
+class TestB2PreflightGate:
+    """E71: done=9 is necessary but not sufficient to launch B2."""
+
+    def test_not_ready_blocks_launch(self):
+        assert sup.should_launch_b2(9, launched_b2=False, b1_only=False,
+                                    preflight_ready=False) is False
+
+    def test_ready_launches(self):
+        assert sup.should_launch_b2(9, launched_b2=False, b1_only=False,
+                                    preflight_ready=True) is True
+
+    def test_default_is_backwards_compatible(self):
+        assert sup.should_launch_b2(9, launched_b2=False, b1_only=False) is True

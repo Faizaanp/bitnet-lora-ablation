@@ -489,13 +489,20 @@ B1_TOTAL = 9
 B2_DONE_FILES = ("seed_aggregate.json", "stats_pair_best_qwen.json")
 
 
-def should_launch_b2(done: int, launched_b2: bool, b1_only: bool) -> bool:
+def should_launch_b2(done: int, launched_b2: bool, b1_only: bool,
+                     preflight_ready: bool = True) -> bool:
     """B1 -> B2 handoff decision (spec §13 phase 1 -> phase 2).
 
     Launch only when all 9 sweep runs have metrics.json, B2 has not already
-    been launched, and the operator did not request --b1-only.
+    been launched, the operator did not request --b1-only, and B2's own
+    preflight says the artifacts it needs are present (E71).
+
+    The preflight is what catches a run whose adapter is missing or a data file
+    that never got restored - conditions under which launching would spend the
+    first hour of a ~40 h phase failing identically nine times.
     """
-    return done >= B1_TOTAL and not launched_b2 and not b1_only
+    return (done >= B1_TOTAL and not launched_b2 and not b1_only
+            and preflight_ready)
 
 
 def b2_is_complete(present_files: int) -> bool:
@@ -606,7 +613,16 @@ def main():
             url = publish_status(status)
             log(f"progress {done}/9 | {loss} | status: {url}")
 
-            if should_launch_b2(done, launched_b2, args.b1_only):
+            ready = None
+            if done >= B1_TOTAL and not launched_b2 and not args.b1_only:
+                plan = remote_op("b2_plan", timeout=420) or {}
+                ready = bool(plan.get("ready"))
+                if not ready:
+                    log("B2 preflight not ready - not launching: "
+                        f"exit={plan.get('exit')} {str(plan.get('tail'))[-200:]}")
+
+            if should_launch_b2(done, launched_b2, args.b1_only,
+                                preflight_ready=bool(ready)):
                 res = remote_op("launch_b2")
                 if res is None:
                     ssh("cd /content/bitnet_v2 && setsid nohup python -u "

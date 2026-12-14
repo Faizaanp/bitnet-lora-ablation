@@ -110,6 +110,17 @@ def launch_b2():
                    "b2_pipeline")
 
 
+def b2_plan():
+    """Read-only B2 readiness check (E71): exit 0 means launchable."""
+    proc = subprocess.run(
+        ["python", "-u", "notebooks/b2_pipeline.py", "--stage", "plan"],
+        cwd=REPO, capture_output=True, text=True, timeout=300,
+    )
+    out = ((proc.stdout or "") + (proc.stderr or "")).strip().splitlines()
+    return {"exit": proc.returncode, "ready": proc.returncode == 0,
+            "tail": "\n".join(out[-3:])}
+
+
 def b2_status():
     files = []
     for name in ("seed_aggregate.json", "stats_pair_best_qwen.json",
@@ -181,7 +192,8 @@ def put_artifacts():
 
 
 OPS = {"state": state, "launch_b1": launch_b1, "launch_b2": launch_b2,
-       "b2_status": b2_status, "artifacts": artifacts, "put_artifacts": put_artifacts}
+       "b2_status": b2_status, "b2_plan": b2_plan,
+       "artifacts": artifacts, "put_artifacts": put_artifacts}
 
 
 
