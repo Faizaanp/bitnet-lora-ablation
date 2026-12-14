@@ -243,3 +243,22 @@ def test_lost_epoch_renders_as_visible_gap():
     md = pt.table_rank_from_curves(curves)
     assert "41.0" in md and "52.0" in md
     assert "41.0, —, 52.0" in md, md
+
+
+def test_rank_row_on_wrong_checkpoint_is_footnoted():
+    """E72: a re-evaluation from a surviving checkpoint must not look like the
+    B1 per-epoch measurement it replaces."""
+    sel = {"rows": [
+        {"run": "bitnet_r4_all_lr1e4", "rank": 4, "modules": "all",
+         "lr": "1e-4", "val_ex": 37.0, "val_em": 20.0, "best_epoch": 2,
+         "n": 100, "checkpoint": "checkpoint-2100",
+         "matches_best_epoch": False},
+        {"run": "bitnet_r32_all_lr1e4", "rank": 32, "modules": "all",
+         "lr": "1e-4", "val_ex": 52.0, "val_em": 40.0, "best_epoch": 3,
+         "n": 100, "checkpoint": "checkpoint_epoch3",
+         "matches_best_epoch": True},
+    ]}
+    md = pt.table_rank_sweep(sel)
+    assert "r=4 †" in md and "r=32 †" not in md
+    assert "checkpoint-2100" in md
+    assert "B1 per-epoch curve is the selection evidence" in md

@@ -43,16 +43,37 @@ def _pending_row(n_cols):
 
 
 def table_rank_sweep(selection):
-    """Table 1: rank sweep (all modules, lr 1e-4, seed 42)."""
+    """Table 1: rank sweep (all modules, lr 1e-4, seed 42).
+
+    E72: a row whose measured checkpoint is not the best epoch (E64) is marked
+    with a dagger and footnoted. B2 stage A re-evaluates each run from whatever
+    adapter survived; for r4/r8 that is not the epoch the B1 curve reports, so
+    showing the re-evaluation bare would contradict section 4.2 without a word.
+    """
     rows = [r for r in selection.get("rows", []) if r.get("modules") == "all"]
     rows.sort(key=lambda r: r.get("rank", 0))
     if not rows:
         return _table(["rank", "val EX", "val EM", "best epoch", "n", "run"],
                       [_pending_row(6)])
-    body = [[f"r={r['rank']}", _fmt(r.get("val_ex"), 1, "%"),
-             _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"),
-             r.get("n"), r.get("run")] for r in rows]
-    return _table(["rank", "val EX", "val EM", "best epoch", "n", "run"], body)
+    body = []
+    flagged = []
+    for r in rows:
+        mark = ""
+        if r.get("matches_best_epoch") is False:
+            mark = " †"
+            flagged.append(r)
+        body.append([f"r={r['rank']}" + mark,
+                     _fmt(r.get("val_ex"), 1, "%"),
+                     _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"),
+                     r.get("n"), r.get("run")])
+    table = _table(["rank", "val EX", "val EM", "best epoch", "n", "run"], body)
+    if flagged:
+        names = ", ".join(f"`{r.get('run')}` ({r.get('checkpoint')})"
+                          for r in flagged)
+        table += ("\n\n_† measured on the newest surviving checkpoint, not the "
+                  f"best epoch: {names}. The B1 per-epoch curve is the "
+                  "selection evidence for those ranks._")
+    return table
 
 
 def table_rank_from_curves(curves):

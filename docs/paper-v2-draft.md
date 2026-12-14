@@ -239,6 +239,15 @@ epoch adapter had not yet been written, so the cell is a genuine loss (—) rath
 than an omission; its wall-clock (*) is estimated as 1.78 h measured after the
 resume plus ~1.24 h before it, and is marked as estimated in the artifact.
 
+The numbers in this table are B1's own per-epoch evaluations, i.e. each value
+was produced by the model as it existed at that step. The later selection pass
+re-evaluates each run from whatever adapter survived, which is not always the
+best epoch: for r4 and r8 the epoch-level saves were lost with a reclaimed
+runtime (Limitation 6), so their re-evaluated rows carry a † and name the
+checkpoint used. Where the two disagree, this table is the measurement of the
+model that was actually selected at the time, and the re-evaluation is reported
+as a lower bound on a surviving substitute.
+
 The module and learning-rate ablations are anchored at rank 4 by design: the
 module rows (`r4/all`, `r4/attn`, `r4/mlp`) vary one factor at a time, and
 `r4/attn` at lr 1e-4 simultaneously serves as the learning-rate sweep's
