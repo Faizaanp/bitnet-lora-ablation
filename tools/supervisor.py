@@ -141,8 +141,15 @@ def _safe_extract(tar, dest):
 
 
 def mirror_weights():
-    """Pull the newest checkpoint-N per run to local disk (resume insurance)."""
-    r = ssh("bash /content/remote_weights.sh", timeout=900)
+    """Pull the newest checkpoint-N per run to local disk (resume insurance).
+
+    E82: bounded. With ssh's default 900 s timeout and 3 retries, a wedged
+    SSH channel froze the whole supervisor loop for up to 45 minutes (nothing
+    mirrored, no progress line, no heartbeat), which looked exactly like the
+    silent deaths observed on 2026-12-14. A failed weight mirror now costs one
+    short attempt; the next poll retries.
+    """
+    r = ssh("bash /content/remote_weights.sh", timeout=120, retries=1)
     listing = (r.stdout or "").strip().splitlines()
     if not listing:
         return 0
@@ -161,7 +168,7 @@ def mirror_weights():
                   "-o", f"ProxyCommand={COLAB} ssh --proxy-mode -s {SESSION}",
                   "-o", "StrictHostKeyChecking=no",
                   "-o", "UserKnownHostsFile=NUL",
-                  f"root@colab:/tmp/w_{label}.tgz", str(tgz)], timeout=1800)
+                  f"root@colab:/tmp/w_{label}.tgz", str(tgz)], timeout=240)
         if rr.returncode == 0 and tgz.exists():
             import tarfile
             with tarfile.open(tgz) as t:
@@ -172,6 +179,11 @@ def mirror_weights():
                 if old.is_dir() and old.name.startswith("checkpoint-") and old.name != ckpt:
                     shutil.rmtree(old, ignore_errors=True)
             got += 1
+        else:
+            # E82: one blocked channel is enough; don't stall the loop for
+            # every remaining run.
+            log(f"[warn] weight mirror failed for {label} (rc={rr.returncode})")
+            break
     if got:
         log(f"weights mirrored for {got} run(s)")
     return got
@@ -613,6 +625,16 @@ def main():
                 mirror_artifacts(tag)
             except Exception as exc:  # noqa: BLE001
                 log(f"mirror failed: {exc}")
+            # E82: heartbeat BEFORE the weight mirror. A blocked scp used to
+            # keep the process alive with no heartbeat and no log line, which
+            # was indistinguishable from a dead supervisor.
+            try:
+                (REPO / "results" / "v2" / "supervisor_heartbeat.txt").write_text(
+                    f"{dt.datetime.now().isoformat(timespec='seconds')} "
+                    f"pid={os.getpid()} done={done} stage=weights\n",
+                    encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 mirror_weights()
             except Exception as exc:  # noqa: BLE001

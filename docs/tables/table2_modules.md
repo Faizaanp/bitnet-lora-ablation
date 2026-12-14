@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|
 | all | 32.0, 40.0, 37.0 | 2 | 40.0% | 4.99 | COMPLETE |
 | attn | 23.0, 26.0, 24.0 | 2 | 26.0% | 4.46 | COMPLETE |
-| mlp | 27.0 | 1 | 27.0% | PENDING | RUNNING |
+| mlp | 27.0, 31.0 | 2 | 31.0% | PENDING | RUNNING |
 
 _Partial: built from `b1_running_curves.json` while the sweep runs; the selection table supersedes it._
 
