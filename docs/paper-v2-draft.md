@@ -198,7 +198,7 @@ adapter quantization to int8/int4/ternary.
 
 | Block | Artifact | n | Seeds | Status |
 |---|---|---|---|---|
-| B1 rank sweep | `results/v2/b1_running_curves.json` | 100 (selection sample) | 42 | 3 of 4 ranks |
+| B1 rank sweep | `results/v2/b1_running_curves.json` | 100 (selection sample) | 42 | complete (4 ranks) |
 | B1 module / LR sweeps | — | 100 | 42 | PENDING (queued in the sweep) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
 | Finalists, full dev | — | 1034 | {42,123,456} | PENDING (needs B2) |
@@ -217,21 +217,27 @@ from full Spider dev (n = 1034) with three seeds.
 |---|---|---|---|---|---|---|
 | 4 | 32.0 | 40.0 | 37.0 | 40.0 (2) | 4.99 | 20.7 MB |
 | 8 | 36.0 | 48.0 | 44.0 | 48.0 (2) | 5.22 | 41.3 MB |
-| 16 | 38.0 | 48.0 | 50.0 | **50.0 (3)** | 4.62 | 82.6 MB |
-| 32 | — | — | — | *in flight* | — | — |
+| 16 | 38.0 | 48.0 | 50.0 | 50.0 (3) | 4.62 | 82.6 MB |
+| 32 | 41.0 | — | **52.0** | **52.0 (3)** | 3.02* | 165.1 MB |
 
-All nine evaluations scored 100 examples with zero EX timeouts and zero
-missing databases. Rank 16 has the highest best-epoch EX (50.0), and ranks 8 and
-16 both exceed rank 4 at every epoch, contradicting the v1 report that rank 4 is
-optimal (v1: r4 29.0%, r8 23.0%). Two cautions keep this preliminary: the r8→r16
-gap is 2 points at n = 100 with one seed, and r16's advantage appears only at the
-final epoch while r4 and r8 peak at epoch 2 — i.e. the gain is late and may be
-noise. The 3-seed full-dev stage decides it.
+All eleven evaluations that ran scored 100 examples with zero EX timeouts and
+zero missing databases. Best-epoch EX is monotone in rank — 40.0 < 48.0 < 50.0 <
+52.0 — and so is the epoch-1 ordering (32.0 < 36.0 < 38.0 < 41.0). v1 reported
+the opposite (r4 29.0% > r8 23.0%) and concluded that larger adapters overfit the
+ternary manifold; at this scale every larger rank beats r4 at every epoch, so
+that conclusion does not survive. Three cautions keep it preliminary: the whole
+sweep is one seed at n = 100; the adjacent-rank gaps are 2 points, which is a
+single example and a half on a 100-example sample; and r16's and r32's
+advantages appear only at the final epoch while r4 and r8 peak at epoch 2, so
+the gain looks late rather than broad.
 
-One protocol note matters for interpreting the curve: r16 was resumed from
+Two provenance notes belong with the table. r16 was resumed from
 `checkpoint-300` after a runtime stop, so its 4.62 h excludes the discarded
-half-hour and its epoch-1 score was produced by a partially trained schedule
-(step 700 of 2100). Its epochs 2-3 are unaffected.
+half-hour and its epoch-1 score came from a partially trained schedule. r32's
+epoch-2 evaluation was killed mid-run when the runtime was stopped, and the
+epoch adapter had not yet been written, so the cell is a genuine loss (—) rather
+than an omission; its wall-clock (*) is estimated as 1.78 h measured after the
+resume plus ~1.24 h before it, and is marked as estimated in the artifact.
 
 The module and learning-rate ablations are anchored at rank 4 by design: the
 module rows (`r4/all`, `r4/attn`, `r4/mlp`) vary one factor at a time, and
