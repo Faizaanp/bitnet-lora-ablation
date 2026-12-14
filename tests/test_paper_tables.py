@@ -196,3 +196,38 @@ class TestBuildAll:
         (tmp_path / "selection.json").write_text("{not json")
         tables = pt.build_all(str(tmp_path))
         assert pt.PENDING in tables["table1_rank.md"]
+
+
+# ---------------------------------------------------------------------------
+# The module/LR ablations are anchored at r=4 by design, not by the winner
+# ---------------------------------------------------------------------------
+
+def test_module_table_survives_a_different_winner():
+    """If r16 wins, Table 2 must still show the r4 module rows."""
+    sel = {"best": {"run": "bitnet_r16_all_lr1e4", "rank": 16,
+                    "modules": "all", "lr": "1e-4"},
+           "rows": [
+               {"run": "bitnet_r4_all_lr1e4", "rank": 4, "modules": "all",
+                "lr": "1e-4", "val_ex": 40.0, "best_epoch": 2, "n": 100},
+               {"run": "bitnet_r4_attn_lr1e4", "rank": 4, "modules": "attn",
+                "lr": "1e-4", "val_ex": 36.0, "best_epoch": 2, "n": 100},
+               {"run": "bitnet_r4_mlp_lr1e4", "rank": 4, "modules": "mlp",
+                "lr": "1e-4", "val_ex": 30.0, "best_epoch": 2, "n": 100},
+               {"run": "bitnet_r16_all_lr1e4", "rank": 16, "modules": "all",
+                "lr": "1e-4", "val_ex": 50.0, "best_epoch": 3, "n": 100},
+           ]}
+    md = pt.table_module_sweep(sel)
+    assert "40.0" in md and "36.0" in md and "30.0" in md
+    assert "50.0" not in md, "the rank sweep's winner row must not leak in"
+    assert md.count("| r=4 |") == 3
+
+
+def test_lr_table_is_anchored_at_r4_attn():
+    sel = {"rows": [
+        {"run": "a", "rank": 4, "modules": "attn", "lr": "1e-4", "val_ex": 36.0},
+        {"run": "b", "rank": 4, "modules": "attn", "lr": "2e-4", "val_ex": 38.0},
+        {"run": "c", "rank": 16, "modules": "attn", "lr": "1e-4", "val_ex": 47.0},
+    ]}
+    md = pt.table_lr_sweep(sel)
+    assert "36.0" in md and "38.0" in md
+    assert "47.0" not in md, "another rank's attn row would confound the LR sweep"

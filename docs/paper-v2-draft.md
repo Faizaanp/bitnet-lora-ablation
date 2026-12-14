@@ -233,6 +233,14 @@ One protocol note matters for interpreting the curve: r16 was resumed from
 half-hour and its epoch-1 score was produced by a partially trained schedule
 (step 700 of 2100). Its epochs 2-3 are unaffected.
 
+The module and learning-rate ablations are anchored at rank 4 by design: the
+module rows (`r4/all`, `r4/attn`, `r4/mlp`) vary one factor at a time, and
+`r4/attn` at lr 1e-4 simultaneously serves as the learning-rate sweep's
+baseline. Anchoring them at the selected rank instead would change rank and
+modules (or rank and learning rate) together and make the contrasts
+uninterpretable, so Table 2 and Table 3 are reported at the r4 anchor and are
+not expected to track the winner of Table 1.
+
 ### 4.3 Adapter–kernel gap (complete for the r4 adapter)
 
 Ternary rounding at the model's own absmean scale destroys the adapter rather

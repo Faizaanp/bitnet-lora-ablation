@@ -423,6 +423,34 @@ carry them through a reclaim. Verified on the runtime: r16's archive contains
 five remaining configs, and every B2 finalist) keep their best-epoch adapter
 even if the runtime dies.
 
+---
+
+## 9. Protocol decisions (do not silently change)
+
+These were decided deliberately; changing them mid-study would invalidate the
+comparisons they support. Any change needs a note here first.
+
+1. **The module ablation is anchored at rank 4, not at the winning rank.**
+   `r4/all` vs `r4/attn` vs `r4/mlp` differ in exactly one factor. Anchoring at
+   the winner would vary rank and modules together, so the contrast would no
+   longer be interpretable. It also matters practically: `r4/attn @ lr 1e-4`
+   doubles as the 1e-4 baseline of the LR sweep. If a rank x module interaction
+   ever becomes a claim in the paper, the honest move is an *additional* run
+   (e.g. `r16/attn`, ~5 h) labelled as an interaction probe - never a
+   substitution for the r4 sweep.
+2. **Two table filters encode decision 1.** `table_module_sweep` and
+   `table_lr_sweep` filter on `MODULE_SWEEP_ANCHOR_RANK = 4`, not on the
+   selected rank. The previous version filtered on the winner's rank, which
+   would have silently produced an empty Table 2 the moment r8/r16/r32 won the
+   rank sweep. Captions now state the anchor.
+3. **Training settings are held fixed across the nine sweep runs** despite
+   measured 20-45% throughput levers (see `docs/optimization-research.md`).
+   Runs 1-2 were already trained; a mid-ablation change would make the ranking
+   depend on a disclosure argument rather than identical settings.
+4. **Selection uses the locked 100-example sample; reported numbers come from
+   full dev (n=1034) with three seeds.** Selection evidence is never mixed into
+   reported results.
+
 ### 8.4 B1 progress after the resume (3 of 9)
 
 | run | epoch 1 | epoch 2 | epoch 3 | best | hours | adapter |

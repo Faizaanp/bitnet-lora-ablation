@@ -87,17 +87,26 @@ def table_rank_from_curves(curves):
                    "hours", "status"], body)
 
 
-def table_module_sweep(selection):
-    """Table 2: target-module sweep at the SELECTED rank (lr 1e-4).
+MODULE_SWEEP_ANCHOR_RANK = 4
 
-    Restricting to the selected rank is essential: including the rank sweep's
-    'all' rows for r=8/16/32 would mix two experiments in one table.
+
+def table_module_sweep(selection):
+    """Table 2: target-module ablation, anchored at rank 4 (lr 1e-4).
+
+    The anchor is fixed at 4 by design, not by whoever wins the rank sweep.
+    The module contrast is one-factor-at-a-time: r4/all vs r4/attn vs r4/mlp
+    differ only in which modules are adapted. Filtering by the *selected* rank
+    instead made this table empty whenever r8/r16/r32 won, and moving the
+    anchor to the winner would confound rank with module choice (and break the
+    economy by which r4/attn also serves as the LR sweep's 1e-4 baseline).
+
+    Rows for other ranks are left out; the selected configuration is Table 1's
+    business, and the caption says which rank this ablation holds.
     """
-    best = selection.get("best") or {}
-    rank = best.get("rank")
     rows = [r for r in selection.get("rows", [])
-            if r.get("lr") == "1e-4" and r.get("modules") in ("all", "attn", "mlp")
-            and (rank is None or r.get("rank") == rank)]
+            if r.get("lr") == "1e-4"
+            and r.get("modules") in ("all", "attn", "mlp")
+            and r.get("rank") == MODULE_SWEEP_ANCHOR_RANK]
     order = {"all": 0, "attn": 1, "mlp": 2}
     rows.sort(key=lambda r: order.get(r.get("modules"), 9))
     headers = ["target modules", "rank", "val EX", "val EM", "best epoch", "n", "run"]
@@ -111,8 +120,15 @@ def table_module_sweep(selection):
 
 
 def table_lr_sweep(selection):
-    """Table 3: learning-rate sweep (attention-only)."""
-    rows = [r for r in selection.get("rows", []) if r.get("modules") == "attn"]
+    """Table 3: learning-rate sweep at the r4-attn anchor.
+
+    Same reasoning as the module table: the LR contrast is one-factor-at-a-time
+    at one (rank, modules) point. That point is r4/attn because it is also the
+    module ablation's "attn" row, so one run serves both comparisons.
+    """
+    rows = [r for r in selection.get("rows", [])
+            if r.get("modules") == "attn"
+            and r.get("rank") == MODULE_SWEEP_ANCHOR_RANK]
 
     def key(r):
         try:
@@ -280,9 +296,13 @@ def build_all(results_dir):
                               + "\n\n_Partial: built from `b1_running_curves.json` "
                                 "because the sweep is still running; the selection "
                                 "table supersedes this once B2 stage B runs._")),
-        "table2_modules.md": ("## Table 2 — Target-module sweep (lr 1e-4)\n\n"
-                              + table_module_sweep(sel)),
-        "table3_lr.md": ("## Table 3 — Learning-rate sweep (attention-only)\n\n"
+        "table2_modules.md": ("## Table 2 — Target-module ablation at rank 4 "
+                              "(lr 1e-4, seed 42)\n\n"
+                              + table_module_sweep(sel)
+                              + "\n\n_Anchor: r=4 by design, so modules vary one "
+                                "at a time. The selected configuration is "
+                                "Table 1's result, not this table's._"),
+        "table3_lr.md": ("## Table 3 — Learning-rate sweep (r4-attn, seed 42)\n\n"
                          + table_lr_sweep(sel)),
         "table4_finalists.md": ("## Table 4 — Finalists on full Spider dev (n=1034)\n\n"
                                 + table_finalists(agg)),
