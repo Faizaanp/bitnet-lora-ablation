@@ -121,12 +121,15 @@ def selection_report(run_dir):
     E76: the earlier version treated ANY epoch-level save as matching, which
     made ``final/`` (always the last epoch) a false match for a run whose best
     epoch was earlier. A checkpoint now matches only if it is literally the
-    best epoch's save or its step.
+    best epoch's save or its step. E81: an in-place adapter at the run root is
+    also final-state and is judged the same way; an unparseable epoch suffix is
+    never a match.
     """
     path, epoch, val_ex = select_eval_checkpoint(run_dir)
     expected_step, epochs = _history_best_and_epochs(run_dir)
     actual_step = step_from_path(path)
     name = os.path.basename(path) if path else ""
+    run_name = os.path.basename(os.path.normpath(run_dir)) if run_dir else ""
     if path is None:
         matches = False
     elif name.startswith("checkpoint_epoch"):
@@ -134,8 +137,9 @@ def selection_report(run_dir):
             saved = int(name.replace("checkpoint_epoch", ""))
         except ValueError:
             saved = None
-        matches = (saved is None or epoch is None or saved == int(epoch))
-    elif name == "final":
+        matches = (saved is not None and epoch is not None
+                   and saved == int(epoch))
+    elif name == "final" or (run_name and name == run_name):
         matches = (epoch is not None and epochs
                    and int(epoch) == max(epochs))
     else:
@@ -160,7 +164,12 @@ def _history_best_and_epochs(run_dir):
             rows = json.load(f)
     except Exception:  # noqa: BLE001
         return None, []
-    epochs = [int(r["epoch"]) for r in rows if r.get("epoch") is not None]
+    epochs = []
+    for r in rows or []:
+        try:
+            epochs.append(int(r.get("epoch")))
+        except (TypeError, ValueError):
+            continue
     best = None
     for r in rows or []:
         if r.get("val_ex", -1) > (best or {}).get("val_ex", -1):

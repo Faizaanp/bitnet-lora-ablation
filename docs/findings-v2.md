@@ -512,7 +512,7 @@ Deliberately not touched mid-sweep, because editing the trainer during a
 5-hour run risks the run for a field nothing reads.
 
 
-### 8.6 Independent review and fixes (E73-E80)
+### 8.6 Independent review and fixes (E73-E81)
 
 A read-only critic agent reviewed the repo on 2026-12-14 and returned FAIL with
 these findings, all now addressed except where noted:

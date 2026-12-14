@@ -389,7 +389,14 @@ def build_all(results_dir):
         if name.startswith("benchmark_") and name.endswith(".json"):
             bench[name[len("benchmark_"):-len(".json")]] = _load(
                 os.path.join(results_dir, name))
-    gap = _load(os.path.join(results_dir, "adapter_gap.json"))
+    # E81: Phase-2 writes a per-adapter gap file when an adapter other than the
+    # one already measured is benchmarked; prefer the selected run's file.
+    gap = None
+    best_run = (sel.get("best") or {}).get("run")
+    if best_run:
+        gap = _load(os.path.join(results_dir, f"adapter_gap_{best_run}.json"))
+    if gap is None:
+        gap = _load(os.path.join(results_dir, "adapter_gap.json"))
 
     return {
         "table1_rank.md": ("## Table 1 — LoRA rank sweep (all modules, lr 1e-4, seed 42)\n\n"

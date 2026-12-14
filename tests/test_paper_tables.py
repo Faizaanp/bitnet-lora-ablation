@@ -330,3 +330,16 @@ def test_estimated_hours_are_starred():
     md = pt.table_rank_from_curves(curves)
     assert "3.02*" in md
     assert "wall-clock estimated" in md
+
+
+def test_gap_prefers_per_adapter_file_for_the_selected_run(tmp_path):
+    """E81: Phase-2 writes adapter_gap_<label>.json for a new adapter."""
+    sel = {"best": {"run": "qwen_4bit_seed42", "rank": 4, "modules": "all", "lr": "1e-4"},
+           "rows": []}
+    (tmp_path / "selection.json").write_text(json.dumps(sel))
+    (tmp_path / "adapter_gap.json").write_text(json.dumps(
+        {"adapter_dir": "/old/adapter", "gamma": 2.0, "adapter_survival": {}}))
+    (tmp_path / "adapter_gap_qwen_4bit_seed42.json").write_text(json.dumps(
+        {"adapter_dir": "/new/adapter", "gamma": 2.0, "adapter_survival": {}}))
+    tables = pt.build_all(str(tmp_path))
+    assert "/new/adapter" in tables["table7_adapter_gap.md"]

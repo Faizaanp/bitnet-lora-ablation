@@ -159,3 +159,28 @@ def test_final_matches_when_best_epoch_is_the_last(tmp_path):
         {"epoch": 3, "step": 2100, "val_ex": 50.0},
     ]))
     assert selection_report(str(tmp_path))["matches_best_epoch"] is True
+
+
+def test_in_place_run_root_adapter_only_matches_last_epoch(tmp_path):
+    """E81: adapters saved at the run root are final-state, like final/."""
+    from checkpoint_select import selection_report
+    run = tmp_path / "bitnet_r4_attn_lr1e4"
+    adapter(run)
+    (run / "eval_history.json").write_text(json.dumps([
+        {"epoch": 1, "step": 700, "val_ex": 36.0},
+        {"epoch": 2, "step": 1400, "val_ex": 48.0},
+        {"epoch": 3, "step": 2100, "val_ex": 44.0},
+    ]))
+    rep = selection_report(str(run))
+    assert rep["matches_best_epoch"] is False
+
+
+def test_malformed_epoch_suffix_is_not_a_match(tmp_path):
+    from checkpoint_select import selection_report
+    d = tmp_path / "checkpoint_epochX"
+    d.mkdir()
+    (d / "adapter_model.safetensors").write_bytes(b"w")
+    (d / "adapter_config.json").write_text("{}")
+    (tmp_path / "eval_history.json").write_text(json.dumps(
+        [{"epoch": 2, "step": 1400, "val_ex": 48.0}]))
+    assert selection_report(str(tmp_path))["matches_best_epoch"] is False

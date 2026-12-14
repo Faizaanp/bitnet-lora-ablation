@@ -625,6 +625,14 @@ def main():
                       f"b2 artifacts: {b2}\n")
             url = publish_status(status)
             log(f"progress {done}/9 | {loss} | status: {url}")
+            # E81: heartbeat file so a silent supervisor death (observed
+            # 2026-12-14 15:56, no traceback) can be detected by staleness.
+            try:
+                (REPO / "results" / "v2" / "supervisor_heartbeat.txt").write_text(
+                    f"{dt.datetime.now().isoformat(timespec='seconds')} "
+                    f"pid={os.getpid()} done={done}\n", encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
 
             ready = None
             if done >= B1_TOTAL and not launched_b2 and not args.b1_only:

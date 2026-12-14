@@ -38,3 +38,11 @@ def test_declared_winner_epoch_matches_best_value():
             idx = int(rec["best_epoch"]) - 1
             if 0 <= idx < len(curve):
                 assert curve[idx] == rec["best_val_ex"], label
+
+
+def test_completed_runs_have_tracked_metrics_too():
+    curves = json.loads(CURVES.read_text(encoding="utf-8"))["runs"]
+    for label, rec in curves.items():
+        if rec.get("status") == "COMPLETE":
+            assert (HISTS / label / "eval_history.json").is_file(), label
+            assert (HISTS / label / "metrics.json").is_file(), label

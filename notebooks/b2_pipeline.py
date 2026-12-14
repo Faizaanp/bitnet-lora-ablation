@@ -237,8 +237,11 @@ def stage_b(allow_partial=False):
                   f"{r['val_ex']} | {r['val_em']} | {r['best_epoch']} | {r['n']} | "
                   f"{r['ex_timeouts']} | {r['db_missing']} |")
     best = rows[0]
+    shown = best.get("selection_score") if best.get("selection_score") is not None else best["val_ex"]
+    basis = best.get("selection_basis", "reeval")
     md += ["", f"**Selected:** `{best['run']}` — rank {best['rank']}, "
-               f"{best['modules']}, lr {best['lr']}, val EX {best['val_ex']}%."]
+               f"{best['modules']}, lr {best['lr']}, val EX {shown}% "
+               f"(selection basis: {basis})."]
     mismatched = [r for r in rows if not r.get("matches_best_epoch", True)]
     if mismatched:
         md += ["", "_Checkpoint note:_ the following runs were evaluated from "
@@ -268,7 +271,7 @@ def stage_c():
     log("=" * 70)
     for mt in ("bitnet", "qwen_4bit"):
         out = os.path.join(RES, "b2", f"zero_shot_{mt}")
-        if os.path.isfile(os.path.join(out, "eval_summary_dev.json")):
+        if _summary_ok(os.path.join(out, "eval_summary_dev.json")):
             log(f"[skip] zero_shot_{mt}: summary exists")
             continue
         rc = run([sys.executable, "src/evaluate_spider.py",
