@@ -126,7 +126,7 @@ seed, n=100, all-modules only. The 3-seed finalist stage decides it. Note both
 runs peak at epoch 2, so v1's likely use of the final checkpoint is itself a
 confound.
 
-Compute: **390.95 CU remaining**, burn 2.73 CU/h, ~5.0 h/run observed.
+Compute: **351.58 CU remaining** (at 2026-12-14 16:10, while r4_attn trains), burn 2.73 CU/h, ~5.0 h/run observed.
 
 ### B1 run 1 COMPLETE — 2026-12-11 23:04
 
@@ -235,9 +235,12 @@ obtainable. Nothing is lost — the pipeline is idempotent and resumable.
 
 | Date | Session | Runs | Est. CU |
 |---|---|---|---|
-| 2026-11-06 | Phase-0 pilot (prep + smokes + TQ convert + model download) | — | ~15–20 |
+| 2026-11-06 | Phase-0 pilot (prep + smokes + TQ convert + model download) | - | ~15-20 |
 | 2026-12-11 | SSH bring-up: 3 runtime creations, 1 partial run (11 min, reclaimed), Spider DL | ~3 | ~3 (428.27 → 428.27; rate spikes only while sessions live) |
-| | | **remaining** | **428.27** |
+| 2026-12-12 | B1 r4 + r8 complete, r16 partial; server-restart losses | 2.4 runs | 428.27 → 385.30 |
+| 2026-12-13 | user-requested stop (weights downloaded); resume 13:39, r16 complete, r32 to step 1400 | ~2.2 runs | 385.30 → 362.84 |
+| 2026-12-14 | resumed 13:39; r32 complete (52.0), r4_attn in flight | 1 run in flight | 362.84 → 351.58 (at 16:10, run active) |
+| | | **remaining at last reading** | **351.58** |
 
 ---
 
