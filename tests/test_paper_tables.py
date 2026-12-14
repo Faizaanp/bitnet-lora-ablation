@@ -304,3 +304,29 @@ def test_build_all_uses_curve_fallback_when_no_selection(tmp_path):
     tables = pt.build_all(str(tmp_path))
     assert "40.0%" in tables["table2_modules.md"]
     assert "Partial" in tables["table2_modules.md"]
+
+
+def test_module_table_footnotes_mismatched_checkpoint():
+    sel = {"rows": [
+        {"run": "bitnet_r4_all_lr1e4", "rank": 4, "modules": "all",
+         "lr": "1e-4", "val_ex": 37.0, "best_epoch": 2, "n": 100,
+         "checkpoint": "checkpoint-2100", "matches_best_epoch": False},
+        {"run": "bitnet_r4_attn_lr1e4", "rank": 4, "modules": "attn",
+         "lr": "1e-4", "val_ex": 26.0, "best_epoch": 2, "n": 100,
+         "checkpoint": "checkpoint_epoch2", "matches_best_epoch": True},
+    ]}
+    md = pt.table_module_sweep(sel)
+    assert "all †" in md and "attn †" not in md
+    assert "checkpoint-2100" in md
+
+
+def test_estimated_hours_are_starred():
+    """E80: an estimated wall-clock must not look measured."""
+    curves = {"runs": {"bitnet_r32_all_lr1e4": {
+        "rank": 32, "modules": "all", "lr": "1e-4", "status": "COMPLETE",
+        "val_ex": [41.0, None, 52.0], "best_epoch": 3, "best_val_ex": 52.0,
+        "wall_time_hours": 3.02,
+        "wall_time_hours_source": "estimated: resumed + pre-stop"}}}
+    md = pt.table_rank_from_curves(curves)
+    assert "3.02*" in md
+    assert "wall-clock estimated" in md

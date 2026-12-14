@@ -1,16 +1,16 @@
 # BitNet b1.58 LoRA for Text-to-SQL: A Deployment-Aware Study of Ternary Adaptation
 
 > **Status: PARTIAL DRAFT.** Methods and protocol are complete and match the code
-> in `src/`. Section 4 now reports the blocks whose artifacts exist (three of
-> nine B1 runs; the adapter-gap analysis) and marks everything else PENDING with
-> no placeholder numbers. B1 is 3 of 9 runs; the full-dev (n = 1034) numbers,
-> significance tests, engine matrix and multi-task results do not exist yet, so
-> nothing here may be quoted as the study's headline result.
+> in `src/`. Section 4 now reports the blocks whose artifacts exist (five of
+> nine B1 runs complete plus one in flight; the adapter-gap analysis) and marks
+> everything else PENDING with no placeholder numbers. The full-dev (n = 1034)
+> numbers, significance tests, engine matrix and multi-task results do not exist
+> yet, so nothing here may be quoted as the study's headline result.
 >
 > Prior work: `docs/paper-icincds2026.md` (accepted, ICINCDS 2026). This v2
 > addresses the five ISCMI 2026 review concerns and adds four new contributions.
 > Design: `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`.
-> Engineering log: `docs/findings-v2.md` (E1–E24).
+> Engineering log: `docs/findings-v2.md` (E1–E79).
 
 ---
 
@@ -104,7 +104,10 @@ baseline on identical hardware.
   `transformers` (verified on 5.21–5.24); the exact snapshot revision is
   recorded in every run's `metrics.json`.
 - **Qwen2.5-3B, NF4 4-bit** (`bitsandbytes`, double quantization): the matched
-  baseline. Same LoRA configuration, same data, same decoding.
+  baseline. It uses the spec's canonical Qwen recipe (r = 4, attention-only,
+  lr = 2e-4, α = 8) rather than copying the selected BitNet configuration,
+  because the comparison is "best BitNet vs the standard Qwen LoRA recipe";
+  data, splits, decoding and evaluation are identical.
 
 ### 3.2 Data and splits
 
@@ -124,11 +127,15 @@ not a stratified one, and `data_audit.json` records this explicitly.
 ### 3.3 LoRA configuration and training
 
 Frozen ternary base; continuous adapters on a subset of projections
-(q,k,v,o = attention; gate,up,down = MLP; or all seven). Sweep: rank
-r ∈ {4, 8, 16, 32} at all-modules; then target set ∈ {attention, MLP} at the
-selected rank; then learning rate ∈ {5e-5, 1e-4, 2e-4, 5e-4} at the selected
-rank and target set. α = 2r throughout, dropout 0.05, AdamW, cosine schedule,
-50 warm-up steps, effective batch 8, max sequence length 2048, 3 epochs.
+(q,k,v,o = attention; gate,up,down = MLP; or all seven). Sweep (nine runs):
+rank r ∈ {4, 8, 16, 32} at all-modules; the target-set ablation ∈ {all,
+attention, MLP} anchored at r = 4; and learning rate ∈ {5e-5, 1e-4, 2e-4, 5e-4}
+at the r4-attn anchor. The module and learning-rate ablations stay at r = 4
+by design so each contrast varies one factor at a time, and `r4/attn` at lr
+1e-4 serves as both the attention row and the learning-rate baseline
+(`docs/findings-v2.md` §9). α = 2r throughout, dropout 0.05, AdamW, cosine
+schedule, 50 warm-up steps, effective batch 8, max sequence length 2048,
+3 epochs.
 
 **Completion-only loss.** Gradients flow only through SQL tokens: the response
 template is located in the raw training text and mapped to a token index via
@@ -199,7 +206,8 @@ adapter quantization to int8/int4/ternary.
 | Block | Artifact | n | Seeds | Status |
 |---|---|---|---|---|
 | B1 rank sweep | `results/v2/b1_running_curves.json` | 100 (selection sample) | 42 | complete (4 ranks) |
-| B1 module / LR sweeps | — | 100 | 42 | PENDING (queued in the sweep) |
+| B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | partial (all, attn done; mlp running) |
+| B1 LR sweep | — | 100 | 42 | PENDING (three runs queued) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
 | Finalists, full dev | — | 1034 | {42,123,456} | PENDING (needs B2) |
 | Engine matrix, energy | — | 200 prompts | 42 | PENDING (needs Phase-2) |
@@ -211,7 +219,7 @@ Selection numbers come from the locked 100-example validation sample
 evidence only: they are *not* the paper's headline accuracy, which must come
 from full Spider dev (n = 1034) with three seeds.
 
-### 4.2 Rank sweep (selection evidence, 3 of 4 ranks)
+### 4.2 Rank sweep (selection evidence, complete)
 
 | Rank | Epoch 1 | Epoch 2 | Epoch 3 | Best (epoch) | Train h | Adapter |
 |---|---|---|---|---|---|---|
@@ -224,7 +232,7 @@ All eleven evaluations that ran scored 100 examples with zero EX timeouts and
 zero missing databases. Best-epoch EX is monotone in rank — 40.0 < 48.0 < 50.0 <
 52.0 — and so is the epoch-1 ordering (32.0 < 36.0 < 38.0 < 41.0). v1 reported
 the opposite (r4 29.0% > r8 23.0%) and concluded that larger adapters overfit the
-ternary manifold; at this scale every larger rank beats r4 at every epoch, so
+ternary manifold; at this scale every larger rank beats r4 at every scored epoch, so
 that conclusion does not survive. Three cautions keep it preliminary: the whole
 sweep is one seed at n = 100; the adjacent-rank gaps are 2 points, which is a
 single example and a half on a 100-example sample; and r16's and r32's
@@ -389,6 +397,6 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
 Code, protocol and tests are in this repository. `tools/setup_runtime.sh`
 provisions a fresh runtime idempotently; `tools/supervisor.py` runs the study
 unattended and survives runtime reclamation by mirroring checkpoints locally
-and restoring them before `--resume`. Test suite: 132 tests covering masking
+and restoring them before `--resume`. Test suite: 304 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
 parsers and the ablation→finalist handoff policy.

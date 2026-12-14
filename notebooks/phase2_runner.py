@@ -105,9 +105,34 @@ def best_checkpoint(run_label):
     return path or os.path.join(RUNS, run_label, "final")
 
 
+def selected_bitnet_label():
+    """B2's selected configuration, if stage B has run (E79).
+
+    Phase-2 used to hardcode r4_attn/r4_all, so the engine matrix and the
+    adapter-gap measurement would describe a different adapter than the paper's
+    finalist.
+    """
+    path = os.path.join(RES, "selection.json")
+    if not os.path.isfile(path):
+        return None
+    try:
+        best = json.load(open(path)).get("best") or {}
+    except Exception:  # noqa: BLE001
+        return None
+    run = best.get("run")
+    return run if isinstance(run, str) and run.startswith("bitnet_") else None
+
+
 def plan():
     """Which paths are runnable now, and why."""
-    bitnet_ckpt = best_checkpoint("bitnet_r4_attn_lr1e4")
+    bitnet_ckpt = None
+    chosen = selected_bitnet_label()
+    if chosen:
+        bitnet_ckpt = best_checkpoint(chosen)
+        if not os.path.isdir(bitnet_ckpt):
+            bitnet_ckpt = None
+    if bitnet_ckpt is None:
+        bitnet_ckpt = best_checkpoint("bitnet_r4_attn_lr1e4")
     if not os.path.isdir(bitnet_ckpt):
         bitnet_ckpt = best_checkpoint("bitnet_r4_all_lr1e4")
     qwen_ckpt = best_checkpoint("qwen_4bit_seed42")
@@ -197,8 +222,24 @@ def stage_adapter_gap(p):
         return
     out = os.path.join(RES, "adapter_gap.json")
     if os.path.isfile(out):
-        log(f"[skip] {out} exists")
-        return
+        try:
+            existing = json.load(open(out)).get("adapter_dir")
+        except Exception:  # noqa: BLE001
+            existing = None
+        same = (existing and os.path.abspath(existing)
+                == os.path.abspath(p["bitnet_checkpoint"]))
+        if same:
+            log(f"[skip] {out} exists for this adapter")
+            return
+        # E79: an existing artifact measured a DIFFERENT adapter (e.g. the r4
+        # one from a smoke run). Keep it, and write this measurement beside it.
+        label = os.path.basename(os.path.dirname(p["bitnet_checkpoint"]))
+        out = os.path.join(RES, f"adapter_gap_{label}.json")
+        if os.path.isfile(out):
+            log(f"[skip] {out} exists")
+            return
+        log(f"[info] {out} describes a different adapter; writing {out} "
+            f"beside it for {label}")
     cmd = [sys.executable, "-u", "src/adapter_gap.py",
            "--adapter_dir", p["bitnet_checkpoint"], "--out", out]
     # E49: without gamma the payload omits rounding_fraction, which is the

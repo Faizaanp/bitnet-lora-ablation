@@ -43,9 +43,18 @@ class TestB2Handoff:
 
 class TestB2Completion:
     def test_requires_both_artifacts(self):
-        assert sup.b2_is_complete(2) is True
-        assert sup.b2_is_complete(1) is False
-        assert sup.b2_is_complete(0) is False
+        # E73: membership, not a count. selection.json + seed_aggregate.json is
+        # 2 files but NOT complete - stage F writes the aggregate before the
+        # pair test, so that state is exactly "stats missing".
+        assert sup.b2_is_complete(
+            ["seed_aggregate.json", "stats_pair_best_qwen.json"]) is True
+        assert sup.b2_is_complete(
+            ["selection.json", "seed_aggregate.json"]) is False
+        assert sup.b2_is_complete(["selection.json"]) is False
+        assert sup.b2_is_complete([]) is False
+
+    def test_legacy_int_caller_cannot_claim_completion_with_two(self):
+        assert sup.b2_is_complete(2) is False
 
     def test_artifact_names_are_the_ones_b2_pipeline_writes(self):
         assert set(sup.B2_DONE_FILES) == {
@@ -270,3 +279,23 @@ class TestB2PreflightGate:
 
     def test_default_is_backwards_compatible(self):
         assert sup.should_launch_b2(9, launched_b2=False, b1_only=False) is True
+
+
+class TestResultsMirroring:
+    """E74: B2's artifacts live under results/, not runs/."""
+
+    def test_pack_artifacts_includes_results_tree(self, tmp_path, monkeypatch):
+        import tarfile
+        snap = tmp_path / "20260101_000000"
+        (snap / "runs" / "r1").mkdir(parents=True)
+        (snap / "runs" / "r1" / "metrics.json").write_text("{}")
+        (snap / "results" / "b2" / "run1").mkdir(parents=True)
+        (snap / "results" / "b2" / "run1" / "eval_summary_dev.json").write_text("{}")
+        (snap / "results" / "selection.json").write_text("{}")
+        monkeypatch.setattr(sup, "LOCAL_RUNS", tmp_path)
+        tgz = sup.pack_artifacts(tmp_path / "a.tgz")
+        with tarfile.open(tgz) as t:
+            names = set(t.getnames())
+        assert "runs/r1/metrics.json" in names
+        assert "results/b2/run1/eval_summary_dev.json" in names
+        assert "results/selection.json" in names

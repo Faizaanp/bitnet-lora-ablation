@@ -117,17 +117,52 @@ def selection_report(run_dir):
     whose best epoch was 2 can then be evaluated at the final step while still
     being labelled "best epoch 2" - a silent multi-point misattribution. The
     mismatch is reported rather than assumed away.
+
+    E76: the earlier version treated ANY epoch-level save as matching, which
+    made ``final/`` (always the last epoch) a false match for a run whose best
+    epoch was earlier. A checkpoint now matches only if it is literally the
+    best epoch's save or its step.
     """
     path, epoch, val_ex = select_eval_checkpoint(run_dir)
-    expected_step = best_epoch_from_history(run_dir)[2]
+    expected_step, epochs = _history_best_and_epochs(run_dir)
     actual_step = step_from_path(path)
+    name = os.path.basename(path) if path else ""
+    if path is None:
+        matches = False
+    elif name.startswith("checkpoint_epoch"):
+        try:
+            saved = int(name.replace("checkpoint_epoch", ""))
+        except ValueError:
+            saved = None
+        matches = (saved is None or epoch is None or saved == int(epoch))
+    elif name == "final":
+        matches = (epoch is not None and epochs
+                   and int(epoch) == max(epochs))
+    else:
+        matches = (expected_step is None or actual_step is None
+                   or expected_step == actual_step)
     return {
         "path": path,
         "epoch": epoch,
         "val_ex": val_ex,
         "expected_step": expected_step,
         "actual_step": actual_step,
-        # None on either side means an epoch-level save: not a mismatch.
-        "matches_best_epoch": (expected_step is None or actual_step is None
-                               or expected_step == actual_step),
+        "matches_best_epoch": matches,
     }
+
+
+def _history_best_and_epochs(run_dir):
+    path = os.path.join(run_dir, "eval_history.json")
+    if not os.path.isfile(path):
+        return None, []
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = json.load(f)
+    except Exception:  # noqa: BLE001
+        return None, []
+    epochs = [int(r["epoch"]) for r in rows if r.get("epoch") is not None]
+    best = None
+    for r in rows or []:
+        if r.get("val_ex", -1) > (best or {}).get("val_ex", -1):
+            best = r
+    return (best or {}).get("step"), epochs

@@ -475,7 +475,7 @@ comparisons they support. Any change needs a note here first.
    full dev (n=1034) with three seeds.** Selection evidence is never mixed into
    reported results.
 
-### 8.4 B1 progress after the resume (3 of 9)
+### 8.4 B1 progress (updated as runs complete; table below kept as of 2026-12-13)
 
 | run | epoch 1 | epoch 2 | epoch 3 | best | hours | adapter |
 |---|---|---|---|---|---|---|
@@ -492,7 +492,7 @@ evaluation so this cannot recur. Its wall-clock is estimated (1.78 h measured
 after the resume plus ~1.24 h before the stop) and is marked as such in the
 artifact rather than presented as measured.
 
-All nine evaluations scored 100 examples with 0 timeouts and 0 db-missing.
+The nine evaluations present at that time scored 100 examples each with 0 timeouts and 0 db-missing (see b1_running_curves.json for the current totals).
 r16 was resumed from `checkpoint-300` after the stop, so its 4.62 h excludes the
 discarded 0.5 h.
 
@@ -510,3 +510,44 @@ reject those files. Queued as a post-B1 fix: the eval-loss aggregation almost
 certainly averages over batches whose completion-only labels are all -100.
 Deliberately not touched mid-sweep, because editing the trainer during a
 5-hour run risks the run for a field nothing reads.
+
+
+### 8.6 Independent review and fixes (E73-E80)
+
+A read-only critic agent reviewed the repo on 2026-12-14 and returned FAIL with
+these findings, all now addressed except where noted:
+
+- **E73 (critical)** `b2_is_complete` counted files and counted `selection.json`,
+  so [selection.json, seed_aggregate.json] = 2 declared B2 done without
+  `stats_pair_best_qwen.json` (stage F writes the aggregate before the pair
+  test). Now requires membership of both required names; `remote_ops.b2_status`
+  likewise; the old count-based test was replaced.
+- **E74 (high)** `pack_artifacts` packed only `runs/**`, so a reclaim mid-B2
+  lost every evaluation under `results/`. It now packs `results/**` too (the
+  exec mirror already carried them).
+- **E75 (high)** the E72 dagger existed only in Table 1; the selection versions
+  of Tables 2/3 now dagger and footnote mismatched checkpoints as well.
+- **E76 (high)** `selection_report` treated any epoch-level save as matching,
+  so `final/` (always the last epoch) falsely matched a run whose best epoch was
+  earlier. It now matches only the best epoch's save or its step.
+- **E77 (medium)** `--stage A` and `--stage C` exited 1 after doing their work;
+  stage A/E ignored subprocess rc; existence-only skips accepted truncated
+  summaries. Fixed (single stages return; rc recorded; summaries parsed).
+- **E78 (medium)** stage B ranked by the re-evaluation, which for r4/r8 uses a
+  surviving checkpoint rather than the best epoch. It now ranks by the B1 curve
+  best val-EX (`selection_score`), recording both that and the basis.
+- **E79 (medium)** Phase-2 hardcoded r4_attn/r4_all and skipped the gap if any
+  `adapter_gap.json` existed. It now prefers the B2 selection.json winner and
+  writes a per-adapter gap file when an existing one is for a different adapter.
+- **E80 (medium)** the generated Table 1 showed r32's estimated 3.02 h as if
+  measured; estimated hours now carry `*` and a footnote.
+- Paper/doc corrections: header counts (5 of 9 completes), module/LR status rows,
+  "3 of 4 ranks" heading, "every scored epoch" (r32 epoch 2 was lost), Methods
+  §3.3 now describes the r4-anchored design actually run, test count 304, Qwen
+  recipe described accurately, checkpoint_manifest and cost block refreshed.
+
+Not yet addressed (recorded for later): Phase-3 winner-seed expansion, micro-F1
+vs per-sentence macro average for extraction, model unloading between Phase-3
+runs, llama.cpp greedy flag, and zero-shot stage-C outputs not yet wired into a
+table. Also the supervisor process died silently at 15:56 on 2026-12-14 (no
+traceback; training kept running) and was restarted at 22:21.

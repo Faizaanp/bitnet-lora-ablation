@@ -128,7 +128,8 @@ def b2_status():
         p = os.path.join(RES, "b2", name) if name != "selection.json" else os.path.join(RES, name)
         if os.path.isfile(p):
             files.append(name)
-    return {"present": files, "complete": len(files) >= 2,
+    required = {"seed_aggregate.json", "stats_pair_best_qwen.json"}
+    return {"present": files, "complete": required <= set(files),
             "alive": _pgrep("b2_pipeline"),
             "log_tail": _tail(f"{RES}/b2_pipeline.log")}
 

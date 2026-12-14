@@ -106,6 +106,22 @@ def model_ckpt_dir(run_label):
 # Stage A — selection evals on the locked 100-example sample
 # ---------------------------------------------------------------------------
 
+def _summary_ok(path):
+    """A summary counts as produced only if it parses and has a count (E77).
+
+    An existence check alone let a truncated JSON (reclaim mid-write) satisfy
+    every skip-check forever and crash stage B's json.load.
+    """
+    if not os.path.isfile(path):
+        return False
+    try:
+        d = json.load(open(path))
+    except Exception:  # noqa: BLE001
+        return False
+    return (isinstance(d, dict) and "execution_accuracy" in d
+            and bool(d.get("total_examples")))
+
+
 def stage_a():
     log("\n" + "=" * 70)
     log("  STAGE A — selection evals (locked 100-sample)")
@@ -118,7 +134,7 @@ def stage_a():
             continue
         out = os.path.join(RES, "b1", label)
         summary = os.path.join(out, "eval_summary_val.json")
-        if os.path.isfile(summary):
+        if _summary_ok(summary):
             log(f"[skip] {label}: {summary} exists")
             done += 1
             continue
@@ -132,6 +148,8 @@ def stage_a():
                   "--seed", "42", "--run_label", label])
         if rc == 0:
             done += 1
+        else:
+            FAILED.append(f"{label}: selection eval rc={rc}")
     log(f"\nSTAGE A: {done}/{len(SWEEP)} selection evals available")
     return done
 
@@ -147,18 +165,26 @@ def stage_b(allow_partial=False):
     rows = []
     for label in SWEEP:
         p = os.path.join(RES, "b1", label, "eval_summary_val.json")
-        if not os.path.isfile(p):
+        if not _summary_ok(p):
             continue
         s = json.load(open(p))
         rep = selection_report(os.path.join(RUNS, label))
         epoch = None
+        curve_best = None
         hist_p = os.path.join(RUNS, label, "eval_history.json")
         if os.path.isfile(hist_p):
             try:
                 hist = json.load(open(hist_p))
-                epoch = max(hist, key=lambda h: h.get("val_ex", -1)).get("epoch")
+                best_h = max(hist, key=lambda h: h.get("val_ex", -1))
+                epoch = best_h.get("epoch")
+                curve_best = best_h.get("val_ex")
             except Exception:
                 pass
+        # E78: decide the winner on B1's own per-epoch measurement when it
+        # exists. The re-evaluation loads whatever adapter survived, which for
+        # r4/r8 is not the best epoch; ranking by it would let a substitute
+        # score decide the winner. The re-eval still supplies EM/details.
+        score = curve_best if curve_best is not None else s.get("execution_accuracy")
         rows.append({
             "run": label,
             "rank": SWEEP[label][0],
@@ -171,6 +197,9 @@ def stage_b(allow_partial=False):
             "n": s.get("total_examples"),
             "ex_timeouts": s.get("ex_timeouts", 0),
             "db_missing": s.get("db_missing", 0),
+            "selection_score": score,
+            "selection_basis": ("b1_curve" if curve_best is not None
+                                else "reeval"),
             # E64: say which weights produced this number. For runs whose
             # epoch-level save was lost, the surviving checkpoint is not the
             # best epoch and the row must not pretend otherwise.
@@ -199,7 +228,8 @@ def stage_b(allow_partial=False):
             return None
         log("[warn] " + msg)
 
-    rows.sort(key=lambda r: (-(r["val_ex"] or -1), r["run"]))
+    rows.sort(key=lambda r: (-(r.get("selection_score") if r.get("selection_score") is not None
+                                 else (r.get("val_ex") or -1)), r["run"]))
     md = ["| run | rank | modules | lr | val EX | val EM | best epoch | n | timeouts | db-missing |",
           "|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
@@ -323,16 +353,18 @@ def stage_e(best):
             FAILED.append(f"{label}: no metrics.json (not evaluated)")
             continue
         out = os.path.join(RES, "b2", label)
-        if os.path.isfile(os.path.join(out, "eval_summary_dev.json")):
+        if _summary_ok(os.path.join(out, "eval_summary_dev.json")):
             log(f"[skip] {label}: full-dev summary exists")
             continue
         ckpt, epoch, ex = model_ckpt_dir(label)
         log(f"[eval] {label} ({mt}, seed {seed}) ckpt={os.path.basename(ckpt)}")
-        run([sys.executable, "src/evaluate_spider.py",
-             "--checkpoint_dir", ckpt, "--model_type", mt,
-             "--data_dir", DATA, "--spider_db_dir", DB,
-             "--output_dir", out, "--eval_split", "dev", "--max_examples", "0",
-             "--seed", str(seed), "--run_label", label])
+        rc = run([sys.executable, "src/evaluate_spider.py",
+                  "--checkpoint_dir", ckpt, "--model_type", mt,
+                  "--data_dir", DATA, "--spider_db_dir", DB,
+                  "--output_dir", out, "--eval_split", "dev", "--max_examples", "0",
+                  "--seed", str(seed), "--run_label", label])
+        if rc != 0:
+            FAILED.append(f"{label}: full-dev eval rc={rc}")
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +528,10 @@ def main():
 
     if args.stage in ("A", "all"):
         stage_a()
+        if args.stage == "A":
+            # E77: a single-stage invocation must not fall through to the
+            # "no selection yet" gate and exit 1 after doing its work.
+            return 1 if FAILED else 0
     if args.stage in ("B", "all"):
         best = stage_b(allow_partial=args.allow_partial)
         # E44: in `all` mode a failed/incomplete selection must stop the run.
@@ -507,6 +543,8 @@ def main():
                 "into C/D/E/F with a config that is not supported by this run's "
                 "selection evidence")
             return 1
+        if args.stage == "B":
+            return 1 if FAILED else 0
 
     if best is None and args.stage in ("D", "E", "F"):
         # Explicit single-stage invocation may reuse a previous selection.
@@ -517,6 +555,8 @@ def main():
 
     if args.stage in ("C", "all"):
         stage_c()
+        if args.stage == "C":
+            return 1 if FAILED else 0
     if best is None:
         log("\n[stop] no selection (stage B) yet — run stages A+B first")
         return 1

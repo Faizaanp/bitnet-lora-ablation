@@ -135,3 +135,27 @@ def test_report_accepts_epoch_level_save(tmp_path):
     rep = selection_report(str(tmp_path))
     assert rep["actual_step"] is None
     assert rep["matches_best_epoch"] is True
+
+
+def test_final_does_not_match_an_earlier_best_epoch(tmp_path):
+    """E76: final/ is the last epoch; it cannot stand in for epoch 2."""
+    from checkpoint_select import selection_report
+    adapter(tmp_path / "final")
+    (tmp_path / "eval_history.json").write_text(json.dumps([
+        {"epoch": 1, "step": 700, "val_ex": 36.0},
+        {"epoch": 2, "step": 1400, "val_ex": 48.0},
+        {"epoch": 3, "step": 2100, "val_ex": 44.0},
+    ]))
+    rep = selection_report(str(tmp_path))
+    assert rep["epoch"] == 2
+    assert rep["matches_best_epoch"] is False
+
+
+def test_final_matches_when_best_epoch_is_the_last(tmp_path):
+    from checkpoint_select import selection_report
+    adapter(tmp_path / "final")
+    (tmp_path / "eval_history.json").write_text(json.dumps([
+        {"epoch": 1, "step": 700, "val_ex": 36.0},
+        {"epoch": 3, "step": 2100, "val_ex": 50.0},
+    ]))
+    assert selection_report(str(tmp_path))["matches_best_epoch"] is True

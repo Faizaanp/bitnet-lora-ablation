@@ -95,21 +95,32 @@ def table_rank_from_curves(curves):
         return _table(["rank", "epochs (val EX)", "best epoch", "best val EX",
                        "hours", "status"], [_pending_row(6)])
     body = []
+    starred = False
     for r in rows:
         # E70: a lost epoch is recorded as None and must render as a visible
         # gap, not crash the generator and not be silently skipped.
         curve = ", ".join(
             (f"{v:.1f}" if isinstance(v, (int, float)) else "—")
             for v in (r.get("val_ex") or []))
+        hours = _fmt(r.get("wall_time_hours"), 2)
+        # E80: an estimate must not look like a measurement.
+        if hours != PENDING and str(r.get("wall_time_hours_source", "")).startswith("estimated"):
+            hours += "*"
+            starred = True
         body.append([
             f"r={r['rank']}", curve or PENDING,
             r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,
             _fmt(r.get("best_val_ex"), 1, "%"),
-            _fmt(r.get("wall_time_hours"), 2),
+            hours,
             r.get("status", PENDING),
         ])
-    return _table(["rank", "epochs (val EX)", "best epoch", "best val EX",
-                   "hours", "status"], body)
+    table = _table(["rank", "epochs (val EX)", "best epoch", "best val EX",
+                    "hours", "status"], body)
+    if starred:
+        table += ("\n\n_\\* wall-clock estimated: the run was interrupted and "
+                  "resumed, so part of its training time was not recorded in "
+                  "metrics.json._")
+    return table
 
 
 MODULE_SWEEP_ANCHOR_RANK = 4
@@ -166,6 +177,18 @@ def table_lr_from_curves(curves):
     return _table(headers, body)
 
 
+def _dagger_note(rows):
+    """Footnote for rows measured on a non-best-epoch checkpoint (E72/E75)."""
+    flagged = [r for r in rows if r.get("matches_best_epoch") is False]
+    if not flagged:
+        return ""
+    names = ", ".join(f"`{r.get('run')}` ({r.get('checkpoint')})"
+                      for r in flagged)
+    return ("\n\n_† measured on the newest surviving checkpoint, not the best "
+            f"epoch: {names}. The B1 per-epoch curve is the selection evidence "
+            "for those runs._")
+
+
 def table_module_sweep(selection):
     """Table 2: target-module ablation, anchored at rank 4 (lr 1e-4).
 
@@ -188,11 +211,12 @@ def table_module_sweep(selection):
     headers = ["target modules", "rank", "val EX", "val EM", "best epoch", "n", "run"]
     if not rows:
         return _table(headers, [_pending_row(len(headers))])
-    body = [[r.get("modules"), f"r={r.get('rank')}", _fmt(r.get("val_ex"), 1, "%"),
+    body = [[r.get("modules") + (" †" if r.get("matches_best_epoch") is False else ""),
+             f"r={r.get('rank')}", _fmt(r.get("val_ex"), 1, "%"),
              _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"), r.get("n"),
              r.get("run")]
             for r in rows]
-    return _table(headers, body)
+    return _table(headers, body) + _dagger_note(rows)
 
 
 def table_lr_sweep(selection):
@@ -212,10 +236,12 @@ def table_lr_sweep(selection):
         except (TypeError, ValueError):
             return 9.9
     rows.sort(key=key)
-    body = [[_fmt(r.get("lr")), _fmt(r.get("val_ex"), 1, "%"),
+    body = [[_fmt(r.get("lr")) + (" †" if r.get("matches_best_epoch") is False else ""),
+             _fmt(r.get("val_ex"), 1, "%"),
              _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"), r.get("n")]
             for r in rows]
-    return _table(["learning rate", "val EX", "val EM", "best epoch", "n"], body)
+    return _table(["learning rate", "val EX", "val EM", "best epoch", "n"], body) \
+        + _dagger_note(rows)
 
 
 def table_finalists(aggregate):

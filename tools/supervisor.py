@@ -196,23 +196,23 @@ def pack_artifacts(out_tgz):
     import tarfile
     seen = {}
     for snap in latest_snapshots():
-        runs = snap / "runs"
-        if not runs.is_dir():
-            continue
-        for run_dir in runs.iterdir():
-            if not run_dir.is_dir():
+        # E74: pack results/** too. B2's selection evals, full-dev summaries
+        # and statistics live under /content/results, and the exec mirror
+        # already carries them into the snapshot; ignoring them here meant a
+        # reclaim mid-B2 lost every finished evaluation and re-ran hours of GPU.
+        for sub in ("runs", "results"):
+            root = snap / sub
+            if not root.is_dir():
                 continue
-            for f in run_dir.glob("*.json"):
-                seen.setdefault(f"{run_dir.name}/{f.name}", f)   # newest first
-        b1s = snap / "runs" / "b1_status.json"
-        if b1s.is_file():
-            seen.setdefault("b1_status.json", b1s)
+            for f in root.rglob("*.json"):
+                key = f.relative_to(snap).as_posix()
+                seen.setdefault(key, f)          # newest snapshot wins
     if not seen:
         return None
     out_tgz = Path(out_tgz)
     with tarfile.open(out_tgz, "w:gz") as t:
         for rel, src in seen.items():
-            t.add(str(src), arcname=str(Path("runs") / rel))
+            t.add(str(src), arcname=rel)
     log(f"packed {len(seen)} artifact files -> {out_tgz.name}")
     return out_tgz
 
@@ -505,9 +505,22 @@ def should_launch_b2(done: int, launched_b2: bool, b1_only: bool,
             and preflight_ready)
 
 
-def b2_is_complete(present_files: int) -> bool:
-    """True when both B3 statistics artifacts exist on the runtime."""
-    return present_files >= len(B2_DONE_FILES)
+def b2_is_complete(present, *_legacy) -> bool:
+    """True only when BOTH statistics artifacts are present (E73).
+
+    Previously this compared a *count* of evidence files, and `selection.json`
+    was counted too. Since stage F writes seed_aggregate.json before running the
+    pair test, a failed or skipped test left [selection.json,
+    seed_aggregate.json] = 2 and the supervisor declared the phase done without
+    stats_pair_best_qwen.json - the paper's significance result never produced.
+    """
+    if isinstance(present, bool):
+        return False
+    if isinstance(present, int):
+        # legacy callers passed a count; a count cannot prove membership
+        return present >= len(B2_DONE_FILES) + 1
+    names = set(present or ())
+    return set(B2_DONE_FILES) <= names
 
 
 def b2_needs_relaunch(status, relaunches, max_relaunches=3) -> bool:
@@ -636,7 +649,7 @@ def main():
 
             if launched_b2:
                 st = remote_op("b2_status") or {}
-                present = len(st.get("present") or [])
+                present = list(st.get("present") or [])
                 if b2_is_complete(present):
                     log(f"B2 statistics present {st.get('present')} - supervisor done")
                     mirror_artifacts(dt.datetime.now().strftime("%Y%m%d_%H%M%S"))
