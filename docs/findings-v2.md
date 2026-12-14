@@ -458,6 +458,15 @@ comparisons they support. Any change needs a note here first.
 | `bitnet_r4_all_lr1e4` | 32.0 | 40.0 | 37.0 | **40.0** (ep 2) | 4.99 | 20.7 MB |
 | `bitnet_r8_all_lr1e4` | 36.0 | 48.0 | 44.0 | **48.0** (ep 2) | 5.22 | 41.3 MB |
 | `bitnet_r16_all_lr1e4` | 38.0 | 48.0 | 50.0 | **50.0** (ep 3) | 4.62 | 82.6 MB |
+| `bitnet_r32_all_lr1e4` | 41.0 | — lost | **52.0** | **52.0** (ep 3) | ~3.0 | 165.1 MB |
+
+r32's epoch 2 is a real gap, not an omission: the runtime was stopped while its
+epoch-2 evaluation was running, and at that time the callback saved the epoch
+adapter only after scoring, so both the adapter and the score were lost. Epoch 1
+was recovered from the stop-time bundle; E69 now saves the adapter before the
+evaluation so this cannot recur. Its wall-clock is estimated (1.78 h measured
+after the resume plus ~1.24 h before the stop) and is marked as such in the
+artifact rather than presented as measured.
 
 All nine evaluations scored 100 examples with 0 timeouts and 0 db-missing.
 r16 was resumed from `checkpoint-300` after the stop, so its 4.62 h excludes the

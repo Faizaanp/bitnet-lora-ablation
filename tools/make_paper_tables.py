@@ -75,7 +75,11 @@ def table_rank_from_curves(curves):
                        "hours", "status"], [_pending_row(6)])
     body = []
     for r in rows:
-        curve = ", ".join(f"{v:.1f}" for v in r.get("val_ex") or [])
+        # E70: a lost epoch is recorded as None and must render as a visible
+        # gap, not crash the generator and not be silently skipped.
+        curve = ", ".join(
+            (f"{v:.1f}" if isinstance(v, (int, float)) else "—")
+            for v in (r.get("val_ex") or []))
         body.append([
             f"r={r['rank']}", curve or PENDING,
             r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,

@@ -231,3 +231,15 @@ def test_lr_table_is_anchored_at_r4_attn():
     md = pt.table_lr_sweep(sel)
     assert "36.0" in md and "38.0" in md
     assert "47.0" not in md, "another rank's attn row would confound the LR sweep"
+
+
+def test_lost_epoch_renders_as_visible_gap():
+    """E70: a None val_ex must not crash the generator or disappear."""
+    curves = {"runs": {
+        "bitnet_r32_all_lr1e4": {
+            "rank": 32, "modules": "all", "status": "COMPLETE",
+            "val_ex": [41.0, None, 52.0], "best_epoch": 3,
+            "best_val_ex": 52.0, "wall_time_hours": 3.02}}}
+    md = pt.table_rank_from_curves(curves)
+    assert "41.0" in md and "52.0" in md
+    assert "41.0, —, 52.0" in md, md
