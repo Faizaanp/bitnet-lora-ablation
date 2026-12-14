@@ -256,6 +256,17 @@ modules (or rank and learning rate) together and make the contrasts
 uninterpretable, so Table 2 and Table 3 are reported at the r4 anchor and are
 not expected to track the winner of Table 1.
 
+**Module ablation (in progress).** At the r4 anchor, attention-only trails
+all-modules at every epoch: 23.0 / 26.0 / 24.0 (best 26.0 at epoch 2) against
+32.0 / 40.0 / 37.0 (best 40.0). A 14-point deficit at best epoch, present at
+each of the three epochs rather than only at the peak, is the opposite of the
+v1 report that attention-only adaptation is the better choice. The MLP arm is
+still training, and it is what separates two readings of this result: if
+mlp-only approaches all-modules, the adaptation signal lives in the MLP
+projections; if it also trails by a similar margin, adapting all projections is
+required. Both readings matter for practitioners choosing a LoRA target, so the
+claim is withheld until that arm and the learning-rate sweep complete.
+
 ### 4.3 Adapter–kernel gap (complete for the r4 adapter)
 
 Ternary rounding at the model's own absmean scale destroys the adapter rather
