@@ -213,3 +213,33 @@ class TestGenerationHarness:
                 return torch.tensor([[5, 9]])
 
         assert p3._generate(Model(), Tok(), "bitnet", "p") == "x"
+
+
+class TestPhase3EvalAndWinners:
+    def test_parse_run_label(self):
+        assert p3.parse_run_label("extraction_bitnet_r4_attn_seed42") == {
+            "task": "extraction", "model": "bitnet", "rank": 4,
+            "mods": "attn", "seed": 42}
+        assert p3.parse_run_label("not_a_label") is None
+
+    def test_winner_configs_picks_best_per_task_and_model(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p3, "RES", str(tmp_path))
+        (tmp_path / "phase3_metrics.json").write_text(json.dumps([
+            {"task": "extraction", "model": "bitnet", "seed": 42, "rank": 4,
+             "mods": "attn", "run": "a", "entity_f1": 0.5},
+            {"task": "extraction", "model": "bitnet", "seed": 42, "rank": 16,
+             "mods": "all", "run": "b", "entity_f1": 0.7},
+            {"task": "classification", "model": "qwen", "seed": 42, "rank": 4,
+             "mods": "attn", "run": "c", "accuracy": 0.9},
+            {"task": "extraction", "model": "bitnet", "seed": 123, "rank": 4,
+             "mods": "attn", "run": "d", "entity_f1": 0.99},
+        ]))
+        w = p3.winner_configs()
+        assert w["extraction/bitnet"]["rank"] == 16
+        assert w["extraction/bitnet"]["mods"] == "all"
+        assert w["classification/qwen"]["run"] == "c"
+        assert "extraction/qwen" not in w
+
+    def test_winner_configs_empty_without_metrics(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p3, "RES", str(tmp_path))
+        assert p3.winner_configs() == {}

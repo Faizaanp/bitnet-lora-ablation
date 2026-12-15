@@ -93,6 +93,7 @@ def plan():
     return {
         "data_ready": have_data,
         "n_jobs_seed42": len(jobs),
+        "n_winner_seed_jobs": len(TASKS) * len(MODELS) * len(WINNER_SEEDS),
         "jobs_preview": jobs[:6],
         "out_dir": RES,
         "blocked_by_training": training_active(),
@@ -184,6 +185,36 @@ def job_dir(task, model, rank, mods, seed):
     return os.path.join(RUNS, f"{task}_{model}_r{rank}_{mods}_seed{seed}")
 
 
+WINNER_SEEDS = (123, 456)
+
+
+def _run_task_job(task, model, rank, mods, seed):
+    """One training job; returns True when the run has metrics.json (E84)."""
+    cfg = TASKS[task]
+    out = job_dir(task, model, rank, mods, seed)
+    if os.path.isfile(os.path.join(out, "metrics.json")):
+        log(f"[skip] {os.path.basename(out)} done")
+        return True
+    script = ("src/train_bitnet.py" if model == "bitnet"
+              else "src/train_qwen.py")
+    cmd = [sys.executable, "-u", script,
+           "--rank", str(rank),
+           "--target_modules", *(ATTN if mods == "attn" else ALL),
+           "--learning_rate", "1e-4" if model == "bitnet" else "2e-4",
+           "--seed", str(seed),
+           "--num_epochs", "2",
+           "--data_dir", os.path.join(DATA, "task_splits", task),
+           "--spider_db_dir", "/content/spider/database",
+           "--response_template", cfg["response_template"],
+           "--output_dir", out]
+    if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
+        cmd.append("--resume")
+    rc = run(cmd)
+    if rc != 0:
+        FAILED.append(f"{os.path.basename(out)}: rc={rc}")
+    return rc == 0
+
+
 def stage_train(limit=None):
     os.makedirs(RUNS, exist_ok=True)
     n = 0
@@ -191,33 +222,69 @@ def stage_train(limit=None):
         train_file = os.path.join(DATA, cfg["train"])
         if not os.path.isfile(train_file):
             log(f"[skip] {task}: no {train_file}")
+            FAILED.append(f"{task}: missing {train_file}")
             continue
         for model in MODELS:
             for rank, mods in GRID:
-                out = job_dir(task, model, rank, mods, 42)
-                if os.path.isfile(os.path.join(out, "metrics.json")):
-                    log(f"[skip] {os.path.basename(out)} done")
-                    continue
-                script = ("src/train_bitnet.py" if model == "bitnet"
-                          else "src/train_qwen.py")
-                cmd = [sys.executable, "-u", script,
-                       "--rank", str(rank),
-                       "--target_modules", *(ATTN if mods == "attn" else ALL),
-                       "--learning_rate", "1e-4" if model == "bitnet" else "2e-4",
-                       "--seed", "42",
-                       "--num_epochs", "2",
-                       "--data_dir", os.path.join(DATA, "task_splits", task),
-                       "--spider_db_dir", "/content/spider/database",
-                       "--response_template", cfg["response_template"],
-                       "--output_dir", out]
-                if os.path.isdir(out) and glob.glob(os.path.join(out, "checkpoint-[0-9]*")):
-                    cmd.append("--resume")
-                rc = run(cmd)
-                if rc != 0:
-                    FAILED.append(f"{os.path.basename(out)}: rc={rc}")
+                _run_task_job(task, model, rank, mods, 42)
                 n += 1
                 if limit and n >= limit:
                     return
+
+
+def winner_configs():
+    """Per (task, model): the seed-42 grid config with the best task metric."""
+    res = os.path.join(RES, "phase3_metrics.json")
+    if not os.path.isfile(res):
+        return {}
+    metric_key = {"extraction": "entity_f1", "classification": "accuracy"}
+    try:
+        rows = json.load(open(res))
+    except Exception:  # noqa: BLE001
+        return {}
+    best = {}
+    for r in rows:
+        if r.get("seed") != 42 or r.get("model") is None:
+            continue
+        task = r.get("task")
+        if task not in metric_key:
+            continue
+        val = r.get(metric_key[task])
+        if val is None:
+            continue
+        key = (task, r["model"])
+        if key not in best or val > best[key][0]:
+            best[key] = (val, r.get("rank"), r.get("mods"), r.get("run"))
+    return {f"{t}/{m}": {"metric": v[0], "rank": v[1], "mods": v[2], "run": v[3]}
+            for (t, m), v in best.items()}
+
+
+def stage_winners(seeds=WINNER_SEEDS):
+    """Train the winning seed-42 config with seeds 123/456 (spec §9, E84)."""
+    winners = winner_configs()
+    if not winners:
+        log("[skip] winners: no seed-42 eval metrics yet — run train+eval first")
+        FAILED.append("winners: no seed-42 metrics to select from")
+        return
+    log("winners: " + json.dumps(winners, indent=2))
+    for key in sorted(winners):
+        task, model = key.split("/")
+        w = winners[key]
+        for seed in seeds:
+            _run_task_job(task, model, w["rank"], w["mods"], seed)
+
+
+def parse_run_label(label):
+    """'{task}_{model}_r{rank}_{mods}_seed{seed}' -> dict, or None."""
+    parts = label.split("_")
+    if len(parts) < 5:
+        return None
+    try:
+        return {"task": parts[0], "model": parts[1],
+                "rank": int(parts[2].lstrip("r")), "mods": parts[3],
+                "seed": int(parts[4].lstrip("seed"))}
+    except ValueError:
+        return None
 
 
 def stage_eval(max_examples=200):
@@ -255,8 +322,22 @@ def stage_eval(max_examples=200):
         if ckpt is None:
             FAILED.append(f"{label}: no usable checkpoint for eval")
             continue
+        parsed = parse_run_label(label) or {}
         model_type = "bitnet" if label.split("_")[1] == "bitnet" else "qwen_4bit"
         if loaded_for != (model_type, ckpt):
+            # E84: free the previous model before loading the next one; 16
+            # checkpoints evaluated in one process would otherwise accumulate
+            # GPU memory until OOM.
+            if model is not None:
+                del model
+                model = tokenizer = None
+                try:
+                    import gc
+                    import torch
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                except Exception:  # noqa: BLE001
+                    pass
             model, tokenizer = _load_eval_model(ckpt, model_type)
             loaded_for = (model_type, ckpt)
 
@@ -276,15 +357,17 @@ def stage_eval(max_examples=200):
                                    pt.parse_classification_prediction(generated, labels)))
 
         if task == "extraction":
-            per = [pt.entity_prf(g, p) for g, p in zip(ext_gold, ext_pred)]
-            metric = {"entity_f1": round(sum(m["f1"] for m in per) / len(per), 4),
-                      "precision": round(sum(m["precision"] for m in per) / len(per), 4),
-                      "recall": round(sum(m["recall"] for m in per) / len(per), 4)}
+            # E84: micro, not per-sentence macro (all-O sentences have f1=0 by
+            # construction, so macro understated a perfect model).
+            metric = pt.entity_micro_prf(ext_gold, ext_pred)
         else:
             metric = pt.classification_accuracy(gold_pairs)
 
         row = {"run": label, "task": task, "checkpoint": ckpt,
-               "n_examples": len(examples), **metric}
+               "n_examples": len(examples),
+               "model": parsed.get("model"), "rank": parsed.get("rank"),
+               "mods": parsed.get("mods"), "seed": parsed.get("seed"),
+               **metric}
         with open(summary_path, "w") as f:
             json.dump(row, f, indent=2)
         rows.append(row)
@@ -329,7 +412,7 @@ def main():
         sys.argv = [sys.argv[0]] + shlex.split(os.environ["ARGS"])
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
-                    choices=["plan", "data", "train", "eval", "all"])
+                    choices=["plan", "data", "train", "eval", "winners", "all"])
     ap.add_argument("--limit", type=int, default=None,
                     help="stop after N training jobs (smoke testing)")
     ap.add_argument("--force", action="store_true")
@@ -352,6 +435,11 @@ def main():
         stage_train(limit=args.limit)
     if args.stage in ("eval", "all"):
         stage_eval()
+    if args.stage in ("winners", "all"):
+        stage_winners()
+        if args.stage == "all":
+            # score the seed-123/456 winners just trained
+            stage_eval()
     if FAILED:
         log("\n[failed] " + "; ".join(FAILED))
         return 1

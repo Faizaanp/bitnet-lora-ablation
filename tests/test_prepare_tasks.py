@@ -172,3 +172,16 @@ class TestTrainerTemplateParam:
         rows, dropped = pt.extraction_rows(
             examples, ["O", "B-PER"], 2, random.Random(0), drop_all_o=True)
         assert dropped == 1 and len(rows) == 1
+
+
+def test_entity_micro_prf_perfect_prediction_scores_one():
+    """E84: macro averaging gave ~0.5 for a perfect model on mixed sentences."""
+    golds = [[], [{"type": "PER", "text": "John"}], [{"type": "ORG", "text": "ACME"}]]
+    preds = [[], [{"type": "PER", "text": "John"}], [{"type": "ORG", "text": "ACME"}]]
+    m = pt.entity_micro_prf(golds, preds)
+    assert m["entity_f1"] == 1.0 and m["precision"] == 1.0 and m["recall"] == 1.0
+
+
+def test_entity_micro_counts_false_positives_on_empty_gold():
+    m = pt.entity_micro_prf([[]], [[{"type": "PER", "text": "X"}]])
+    assert m["fp"] == 1 and m["entity_f1"] == 0.0

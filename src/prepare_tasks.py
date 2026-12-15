@@ -148,6 +148,30 @@ def entity_prf(gold, pred):
             "f1": round(f1, 4)}
 
 
+def entity_micro_prf(golds, preds):
+    """Micro-averaged entity P/R/F1 over a set of sentences (E84).
+
+    Per-sentence macro averaging understated a perfect model: an all-O sentence
+    has empty gold and empty pred, so entity_prf([], []) returns f1 = 0.0 and a
+    perfect prediction on a mix of sentences scored ~0.5 instead of 1.0.
+    Micro aggregation counts TP/FP/FN over the whole test set, which is what
+    seqeval-style entity F1 reports.
+    """
+    tp = fp = fn = 0
+    for g, p in zip(golds, preds):
+        gs = {_norm_ent(e) for e in g}
+        ps = {_norm_ent(e) for e in p} if p is not None else set()
+        tp += len(gs & ps)
+        fp += len(ps - gs)
+        fn += len(gs - ps)
+    precision = tp / (tp + fp) if (tp + fp) else 0.0
+    recall = tp / (tp + fn) if (tp + fn) else 0.0
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    return {"tp": tp, "fp": fp, "fn": fn,
+            "precision": round(precision, 4), "recall": round(recall, 4),
+            "entity_f1": round(f1, 4)}
+
+
 # ---------------------------------------------------------------------------
 # Classification (Banking77)
 # ---------------------------------------------------------------------------
