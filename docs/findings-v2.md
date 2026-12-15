@@ -483,6 +483,9 @@ comparisons they support. Any change needs a note here first.
 | `bitnet_r8_all_lr1e4` | 36.0 | 48.0 | 44.0 | **48.0** (ep 2) | 5.22 | 41.3 MB |
 | `bitnet_r16_all_lr1e4` | 38.0 | 48.0 | 50.0 | **50.0** (ep 3) | 4.62 | 82.6 MB |
 | `bitnet_r32_all_lr1e4` | 41.0 | — lost | **52.0** | **52.0** (ep 3) | ~3.0 | 165.1 MB |
+| `bitnet_r4_attn_lr1e4` | 23.0 | 26.0 | 24.0 | **26.0** (ep 2) | 4.46 | 7.65 MB |
+| `bitnet_r4_mlp_lr1e4` | 27.0 | 31.0 | 34.0 | **34.0** (ep 3) | ~3.8 | 13.0 MB |
+| `bitnet_r4_attn_lr5e5` | 17.0 | — | — | 17.0 (ep 1, running) | — | — |
 
 r32's epoch 2 is a real gap, not an omission: the runtime was stopped while its
 epoch-2 evaluation was running, and at that time the callback saved the epoch
