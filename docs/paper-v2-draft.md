@@ -206,7 +206,7 @@ adapter quantization to int8/int4/ternary.
 | Block | Artifact | n | Seeds | Status |
 |---|---|---|---|---|
 | B1 rank sweep | `results/v2/b1_running_curves.json` | 100 (selection sample) | 42 | complete (4 ranks) |
-| B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | partial (all, attn done; mlp running) |
+| B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | complete (all, attn, mlp) |
 | B1 LR sweep | — | 100 | 42 | PENDING (three runs queued) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
 | Finalists, full dev | — | 1034 | {42,123,456} | PENDING (needs B2) |
@@ -264,16 +264,17 @@ modules (or rank and learning rate) together and make the contrasts
 uninterpretable, so Table 2 and Table 3 are reported at the r4 anchor and are
 not expected to track the winner of Table 1.
 
-**Module ablation (in progress).** At the r4 anchor, attention-only trails
-all-modules at every epoch: 23.0 / 26.0 / 24.0 (best 26.0 at epoch 2) against
-32.0 / 40.0 / 37.0 (best 40.0). A 14-point deficit at best epoch, present at
-each of the three epochs rather than only at the peak, is the opposite of the
-v1 report that attention-only adaptation is the better choice. The MLP arm is
-still training, and it is what separates two readings of this result: if
-mlp-only approaches all-modules, the adaptation signal lives in the MLP
-projections; if it also trails by a similar margin, adapting all projections is
-required. Both readings matter for practitioners choosing a LoRA target, so the
-claim is withheld until that arm and the learning-rate sweep complete.
+**Module ablation (complete at the r4 anchor).** Both single-module arms trail
+all-modules at every epoch. Attention-only reaches 23.0 / 26.0 / 24.0 (best
+26.0 at epoch 2) and MLP-only 27.0 / 31.0 / 34.0 (best 34.0 at epoch 3) against
+32.0 / 40.0 / 37.0 (best 40.0) for all-modules. At best epoch that is a 14-point
+deficit for attention and a 6-point deficit for MLP. Two readings follow: adapting
+all projections is best, and within the single-module arms the MLP projections
+carry more of the adaptation signal than attention. Both readings cut against v1,
+which reported attention-only adaptation as the better choice; the same caveats
+apply (one seed, n = 100, adjacent best-epoch gaps of 6 points), so the
+learning-rate sweep at the r4-attn anchor and the 3-seed full-dev stage are what
+turn this into a claim.
 
 ### 4.3 Adapter–kernel gap (complete for the r4 adapter)
 

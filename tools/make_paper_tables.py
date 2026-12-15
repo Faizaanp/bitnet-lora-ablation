@@ -132,6 +132,22 @@ def _curve_text(r):
         for v in (r.get("val_ex") or []))
 
 
+def _hours_cell(r):
+    """Hours, starred when the value is an estimate (E80/E83)."""
+    hours = _fmt(r.get("wall_time_hours"), 2)
+    if hours != PENDING and str(r.get("wall_time_hours_source", "")).startswith("estimated"):
+        return hours + "*"
+    return hours
+
+
+def _hours_footnote(rows):
+    if any(str(r.get("wall_time_hours_source", "")).startswith("estimated")
+           for r in rows):
+        return ("\n\n_\\* wall-clock estimated: part of this run's training time "
+                "was not recorded in metrics.json (interrupted and resumed)._")
+    return ""
+
+
 def table_module_from_curves(curves):
     """Table 2 fallback from B1 curves while the selection pass has not run."""
     runs = (curves or {}).get("runs") or {}
@@ -148,9 +164,9 @@ def table_module_from_curves(curves):
     body = [[r.get("modules"), _curve_text(r),
              r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,
              _fmt(r.get("best_val_ex"), 1, "%"),
-             _fmt(r.get("wall_time_hours"), 2),
+             _hours_cell(r),
              r.get("status", PENDING)] for r in rows]
-    return _table(headers, body)
+    return _table(headers, body) + _hours_footnote(rows)
 
 
 def table_lr_from_curves(curves):
@@ -174,7 +190,7 @@ def table_lr_from_curves(curves):
              r.get("best_epoch") if r.get("best_epoch") is not None else PENDING,
              _fmt(r.get("best_val_ex"), 1, "%"),
              r.get("status", PENDING)] for r in rows]
-    return _table(headers, body)
+    return _table(headers, body) + _hours_footnote(rows)
 
 
 def _dagger_note(rows):
