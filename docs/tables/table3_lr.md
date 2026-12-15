@@ -2,6 +2,7 @@
 
 | learning rate | epochs (val EX) | best epoch | best val EX | status |
 |---|---|---|---|---|
+| 5e-5 | 17.0 | 1 | 17.0% | RUNNING |
 | 1e-4 | 23.0, 26.0, 24.0 | 2 | 26.0% | COMPLETE |
 
 _Partial: built from `b1_running_curves.json` while the sweep runs; the selection table supersedes it._
