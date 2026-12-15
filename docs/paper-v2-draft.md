@@ -276,6 +276,8 @@ apply (one seed, n = 100, adjacent best-epoch gaps of 6 points), so the
 learning-rate sweep at the r4-attn anchor and the 3-seed full-dev stage are what
 turn this into a claim.
 
+**Learning-rate sweep (in progress).** At the r4-attn anchor the 5e-5 arm is 17.0 / 18.0 / 16.0 (best 18.0) against 23.0 / 26.0 / 24.0 (best 26.0) for 1e-4 — halving the learning rate trails at every epoch, as expected when the schedule gets the same three epochs. The 2e-4 and 5e-4 arms are still running; they decide whether 1e-4 is an interior optimum or the sweep is still climbing.
+
 ### 4.3 Adapter–kernel gap (complete for the r4 adapter)
 
 Ternary rounding at the model's own absmean scale destroys the adapter rather
