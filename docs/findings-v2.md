@@ -549,7 +549,10 @@ these findings, all now addressed except where noted:
   §3.3 now describes the r4-anchored design actually run, test count 304, Qwen
   recipe described accurately, checkpoint_manifest and cost block refreshed.
 
-Not yet addressed (recorded for later): Phase-3 winner-seed expansion, micro-F1
-vs per-sentence macro average for extraction, model unloading between Phase-3
-runs, llama.cpp greedy flag, and zero-shot stage-C outputs not yet wired into a
-table. The supervisor appeared to die silently at 15:56 on 2026-12-14 (no traceback; training kept running). E82 found the cause: the loop was blocked inside mirror_weights' scp (timeout 1800 s per run) and wrote no heartbeat until after the weight mirror, so a wedged SSH channel was indistinguishable from a dead process. ssh/scp timeouts are now 120/240 s, one failed copy ends the cycle, and the heartbeat is written before the weight mirror.
+E84 (2026-12-15) addressed the Phase-3 items: extraction F1 is now micro
+(entity_micro_prf) instead of a per-sentence macro average that scored a perfect
+model ~0.5; model unloading between Phase-3 evals (del + gc + empty_cache);
+missing task data fails the stage; the spec's winner-seed expansion exists
+(stage_winners trains the best seed-42 config per task/model at seeds 123/456,
+then re-evaluates). Still open (Phase-2/post-B2): llama.cpp greedy flag, and
+zero-shot stage-C outputs not yet wired into a table. The supervisor appeared to die silently at 15:56 on 2026-12-14 (no traceback; training kept running). E82 found the cause: the loop was blocked inside mirror_weights' scp (timeout 1800 s per run) and wrote no heartbeat until after the weight mirror, so a wedged SSH channel was indistinguishable from a dead process. ssh/scp timeouts are now 120/240 s, one failed copy ends the cycle, and the heartbeat is written before the weight mirror.
