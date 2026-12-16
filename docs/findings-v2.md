@@ -621,3 +621,31 @@ standalone Stage-A harness re-ranks the top two (r16 55.0 > r32 49.0) - both fro
 exact epoch-3 adapter, so this is harness variance, not substitution; the selection rule
 uses the curve, and Table 1 now states both numbers. r4/r8 are E64 substitutes and the
 table daggers them. results/v2/selection.json is now tracked and Tables 1-3 render from it.
+
+
+### 8.10 Runbook after B2 (phase transition, 2026-12-17)
+
+B2 runs unattended; the supervisor adopts/relaunches it and exits 0 when
+stats_pair_best_qwen.json and seed_aggregate.json are present. After it finishes:
+
+1. Phase-2 engine artifacts were wiped by the 2026-12-14 stop. Re-provision before Phase-2:
+   push tools/provision_llamacpp.sh to /content/ and run it (nice -n 19, ~25 min CPU;
+   builds llama-cli, downloads BF16 weights to /content/bitnet_bf16, converts TQ2_0 GGUF
+   to /content/models/). The adapter-gap gamma uses the HF-cache BF16 snapshot if
+   /content/bitnet_bf16 is absent (find_base_model).
+2. Phase-2 (must run with training idle - its runner refuses otherwise):
+   colab exec -s bitnet -f notebooks/phase2_runner.py --env ARGS="--stage plan"   # expect paths + adapter_gap true
+   colab exec -s bitnet -f notebooks/phase2_runner.py --env ARGS="--stage all"
+   Outputs: results/benchmark_hf_eager_bitnet.json, benchmark_hf_compile_bitnet.json,
+   benchmark_hf_eager_qwen_4bit.json, benchmark_llamacpp_bitnet.json, adapter_gap*.json.
+   Engine artifacts get mirrored by the supervisor; copy them into results/v2/ for tables.
+3. Phase-3: data is already built (/content/data/extraction_*.jsonl, classification_*.jsonl,
+   task_splits/); run notebooks/phase3_runner.py --stage all (train grid seed 42 -> eval ->
+   winners seeds 123/456 -> eval). Extraction F1 is micro (E84); winner-seed expansion implemented.
+4. Copy mirrored artifacts (results/b2/* summaries, stats_pair, seed_aggregate, zero_shot_*,
+   benchmark_*.json, phase3 metrics) into results/v2/ and run:
+   python tools/make_paper_tables.py --results_dir results/v2 --out_dir docs/tables
+   Then fill docs/paper-v2-draft.md section 4.4 (Tables 4-6) and the Abstract from artifacts.
+
+Wiring note still open for the write-up: Stage C zero-shot summaries live under
+results/b2/zero_shot_<model>/ and are not yet consumed by any table or aggregate.
