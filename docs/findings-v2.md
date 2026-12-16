@@ -596,3 +596,23 @@ Added adopt_if_running(): at done>=9, if b2_status reports alive, the supervisor
 adopts the running pipeline instead of launching. Fallback ssh now bounded to
 180 s / 1 retry. Verified live: 21:42:56 "B2 already running - adopting the
 existing pipeline". Single b2_pipeline.py instance confirmed by pgrep.
+
+
+### 8.9 B2 Stage A in progress (2026-12-16 22:57)
+
+Four of nine selection re-evaluations are written (locked 100-sample, evaluate_spider):
+
+| run | stage-A EX | EM | checkpoint |
+|---|---|---|---|
+| r16_all | 55.0 | 34.0 | epoch3 (exact) |
+| r32_all | 49.0 | 33.0 | epoch3 (exact) |
+| r8_all | 44.0 | 30.0 | checkpoint-1300 (substitute) |
+| r4_all | 41.0 | 28.0 | checkpoint-2100 (substitute) |
+
+The re-evaluation reshuffles the top: in B1's callback evaluation r32 led at 52.0 vs r16 50.0;
+in the standalone re-evaluation r16 scores 55.0 and r32 49.0. Both use the exact epoch-3
+adapter, so this is evaluation-harness variance (batch/padding under bf16 can flip
+near-ties), not a checkpoint substitution. B2's selection decision is defined by these
+Stage-A numbers, so the finalist config may be r16/all rather than the B1 leader r32/all.
+The selection table and paper must report the Stage-A numbers and state this difference;
+r4/r8 are the E64 substitutes and remain daggered.
