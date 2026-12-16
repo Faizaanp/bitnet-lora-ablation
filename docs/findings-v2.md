@@ -598,9 +598,10 @@ adopts the running pipeline instead of launching. Fallback ssh now bounded to
 existing pipeline". Single b2_pipeline.py instance confirmed by pgrep.
 
 
-### 8.9 B2 Stage A in progress (2026-12-16 22:57)
+### 8.9 B2 Stage A in progress (2026-12-16 23:39)
 
-Four of nine selection re-evaluations are written (locked 100-sample, evaluate_spider):
+Seven of nine selection re-evaluations are written (locked 100-sample, evaluate_spider;
+all 100 scored, 0 timeouts):
 
 | run | stage-A EX | EM | checkpoint |
 |---|---|---|---|
@@ -608,11 +609,15 @@ Four of nine selection re-evaluations are written (locked 100-sample, evaluate_s
 | r32_all | 49.0 | 33.0 | epoch3 (exact) |
 | r8_all | 44.0 | 30.0 | checkpoint-1300 (substitute) |
 | r4_all | 41.0 | 28.0 | checkpoint-2100 (substitute) |
+| r4_mlp | 33.0 | 23.0 | epoch3 (exact) |
+| r4_attn | 21.0 | 12.0 | epoch2 (exact) |
+| r4_attn lr5e5 | 14.0 | 6.0 | epoch2 (exact) |
 
-The re-evaluation reshuffles the top: in B1's callback evaluation r32 led at 52.0 vs r16 50.0;
-in the standalone re-evaluation r16 scores 55.0 and r32 49.0. Both use the exact epoch-3
-adapter, so this is evaluation-harness variance (batch/padding under bf16 can flip
-near-ties), not a checkpoint substitution. B2's selection decision is defined by these
-Stage-A numbers, so the finalist config may be r16/all rather than the B1 leader r32/all.
-The selection table and paper must report the Stage-A numbers and state this difference;
-r4/r8 are the E64 substitutes and remain daggered.
+Still running: r4_attn lr2e4 and lr5e4.
+
+The re-evaluation reshuffled the top two: B1 callback gave r32 52.0 > r16 50.0; standalone
+Stage-A gives r16 55.0 > r32 49.0 (both from their exact epoch-3 adapter, so this is
+evaluation-harness variance, not substitution). B2 selects on Stage-A numbers, so the
+finalist config is currently r16/all. r4/r8 remain E64 substitutes and are daggered in the
+table. The paper must report Stage-A selection numbers and note the callback-vs-reeval
+difference.
