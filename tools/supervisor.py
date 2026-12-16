@@ -548,6 +548,20 @@ B1_TOTAL = 9
 B2_DONE_FILES = ("seed_aggregate.json", "stats_pair_best_qwen.json")
 
 
+def adopt_if_running(done, launched_b2, b1_only, b2_status):
+    """True when B2 is already running and must be adopted, not relaunched (E86).
+
+    launch_b2 timed out after the process had started (2026-12-16), and a
+    supervisor restart while B2 runs would otherwise start a second pipeline on
+    the same GPU and output files.
+    """
+    if launched_b2:
+        return True
+    if done < B1_TOTAL or b1_only:
+        return False
+    return bool((b2_status or {}).get("alive"))
+
+
 def should_launch_b2(done: int, launched_b2: bool, b1_only: bool,
                      preflight_ready: bool = True) -> bool:
     """B1 -> B2 handoff decision (spec §13 phase 1 -> phase 2).
@@ -705,11 +719,17 @@ def main():
 
             ready = None
             if done >= B1_TOTAL and not launched_b2 and not args.b1_only:
-                plan = remote_op("b2_plan", timeout=420) or {}
-                ready = bool(plan.get("ready"))
-                if not ready:
-                    log("B2 preflight not ready - not launching: "
-                        f"exit={plan.get('exit')} {str(plan.get('tail'))[-200:]}")
+                if adopt_if_running(done, launched_b2, args.b1_only,
+                                    remote_op("b2_status") or {}):
+                    launched_b2 = True
+                    log("B2 already running - adopting the existing pipeline "
+                        "(not launching a second)")
+                else:
+                    plan = remote_op("b2_plan", timeout=420) or {}
+                    ready = bool(plan.get("ready"))
+                    if not ready:
+                        log("B2 preflight not ready - not launching: "
+                            f"exit={plan.get('exit')} {str(plan.get('tail'))[-200:]}")
 
             if should_launch_b2(done, launched_b2, args.b1_only,
                                 preflight_ready=bool(ready)):
@@ -717,7 +737,8 @@ def main():
                 if res is None:
                     ssh("cd /content/bitnet_v2 && setsid nohup python -u "
                         "notebooks/b2_pipeline.py --stage all </dev/null "
-                        "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED")
+                        "> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_LAUNCHED",
+                        timeout=180, retries=1)
                 launched_b2 = True
                 log(f"B2 pipeline launch: {res or 'via ssh'}")
             elif done >= B1_TOTAL and args.b1_only:

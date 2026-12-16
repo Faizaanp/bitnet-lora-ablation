@@ -322,3 +322,21 @@ class TestTrackedHistoryFill:
 
     def test_no_tracked_dir_is_empty(self, tmp_path):
         assert sup.tracked_history_files(tmp_path / "absent") == []
+
+
+class TestB2Adoption:
+    """E86: a running B2 must be adopted, never launched a second time."""
+
+    def test_running_b2_is_adopted_at_done9(self):
+        assert sup.adopt_if_running(9, False, False, {"alive": True}) is True
+
+    def test_no_b2_running_is_not_adopted(self):
+        assert sup.adopt_if_running(9, False, False, {"alive": False}) is False
+        assert sup.adopt_if_running(9, False, False, None) is False
+
+    def test_not_adopted_before_b1_finishes_or_in_b1_only(self):
+        assert sup.adopt_if_running(8, False, False, {"alive": True}) is False
+        assert sup.adopt_if_running(9, False, True, {"alive": True}) is False
+
+    def test_already_launched_stays_launched(self):
+        assert sup.adopt_if_running(9, True, False, {}) is True

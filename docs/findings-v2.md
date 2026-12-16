@@ -572,3 +572,27 @@ runner proceeding to r4_attn_lr5e4.
 Rule: after any resume, compare done/9 with the completed curves and the
 tracked histories before trusting the runner's pending list. A tracked
 b1_histories file is the authoritative copy when the mirror is older.
+
+
+### 8.8 B1 complete and B2 launched (2026-12-16 night)
+
+B1 finished 9/9: r4 40, r8 48, r16 50, r32 52, r4_attn 26, r4_mlp 34, lr5e5 18,
+lr2e4 37, lr5e4 49. Winner on the locked sample: r32/all lr 1e-4 (52.0); the
+LR sweep at r4-attn is monotone in LR (5e-5 18 < 1e-4 26 < 2e-4 37 < 5e-4 49).
+
+B2 preflight initially refused (exit 2): bitnet_r8_all_lr1e4 had metrics but no
+loadable checkpoint on the restored runtime. Cause: the local mirror had only a
+truncated checkpoint-1300.tgz (download interrupted mid-write). Recovered the
+complete r8 checkpoint from the verified all_weights.tgz bundle (3ef8ff18...),
+pushed it, and the preflight then passed all nine runs.
+
+B2 launched via the supervisor's ssh fallback after exec launch_b2 timed out
+(21:28). The supervisor then logged "exec launch_b2 failed: TimeoutExpired" and
+relaunched via ssh; that launch actually started B2 once (pid 98297, STAGE A).
+
+E86: the supervisor restarted at 21:37 would have launched a second B2 because
+should_launch_b2 did not know one was running (and main had no adoption path).
+Added adopt_if_running(): at done>=9, if b2_status reports alive, the supervisor
+adopts the running pipeline instead of launching. Fallback ssh now bounded to
+180 s / 1 retry. Verified live: 21:42:56 "B2 already running - adopting the
+existing pipeline". Single b2_pipeline.py instance confirmed by pgrep.
