@@ -395,6 +395,27 @@ def _load(path):
         return None
 
 
+def table_zero_shot(results_dir):
+    """Table 8: zero-shot full-dev baselines (Stage C, no adapters).
+
+    Stage C writes results/b2/zero_shot_<model>/eval_summary_dev.json; nothing
+    consumed them before, although section 3.5 promises zero-shot baselines.
+    """
+    rows = []
+    for mt, label in (("bitnet", "BitNet b1.58-2B (base)"),
+                      ("qwen_4bit", "Qwen2.5-3B 4-bit (base)")):
+        p = os.path.join(str(results_dir), "b2", f"zero_shot_{mt}",
+                         "eval_summary_dev.json")
+        d = _load(p)
+        if d:
+            rows.append([label, _fmt(d.get("execution_accuracy"), 1, "%"),
+                         _fmt(d.get("exact_match"), 1, "%"),
+                         d.get("total_examples")])
+        else:
+            rows.append([label, PENDING, PENDING, PENDING])
+    return _table(["model (no adapters)", "full-dev EX", "EM", "n"], rows)
+
+
 def build_all(results_dir):
     sel = _load(os.path.join(results_dir, "selection.json")) or {"rows": []}
     curves = _load(os.path.join(results_dir, "b1_running_curves.json"))
@@ -453,8 +474,10 @@ def build_all(results_dir):
                                    + table_significance(pair)),
         "table6_engines.md": ("## Table 6 — Engine matrix (same checkpoints)\n\n"
                               + table_engine_matrix(bench)),
-        "table7_adapter_gap.md": ("## Table 7 — Adapter–kernel gap\n\n"
+        "table7_adapter_gap.md": ("## Table 7 - Adapter-kernel gap\n\n"
                                   + table_adapter_gap(gap)),
+        "table8_zero_shot.md": ("## Table 8 - Zero-shot baselines (full Spider dev)\n\n"
+                                + table_zero_shot(results_dir)),
         "PROVENANCE.md": PROVENANCE,
     }
 

@@ -175,7 +175,8 @@ class TestBuildAll:
         assert set(tables) == {
             "table1_rank.md", "table2_modules.md", "table3_lr.md",
             "table4_finalists.md", "table5_significance.md",
-            "table6_engines.md", "table7_adapter_gap.md", "PROVENANCE.md"}
+            "table6_engines.md", "table7_adapter_gap.md",
+            "table8_zero_shot.md", "PROVENANCE.md"}
         for name, content in tables.items():
             if name != "PROVENANCE.md":
                 assert content.strip(), name
@@ -343,3 +344,18 @@ def test_gap_prefers_per_adapter_file_for_the_selected_run(tmp_path):
         {"adapter_dir": "/new/adapter", "gamma": 2.0, "adapter_survival": {}}))
     tables = pt.build_all(str(tmp_path))
     assert "/new/adapter" in tables["table7_adapter_gap.md"]
+
+
+def test_zero_shot_table_renders_summaries(tmp_path):
+    d = tmp_path / "b2" / "zero_shot_bitnet"
+    d.mkdir(parents=True)
+    (d / "eval_summary_dev.json").write_text(json.dumps(
+        {"execution_accuracy": 12.5, "exact_match": 3.0, "total_examples": 1034}))
+    md = pt.table_zero_shot(str(tmp_path))
+    assert "12.5%" in md and "3.0%" in md and "| 1034 |" in md
+    assert md.count(pt.PENDING) >= 3          # qwen row still missing
+
+
+def test_zero_shot_table_pending_when_absent(tmp_path):
+    md = pt.table_zero_shot(str(tmp_path))
+    assert md.count(pt.PENDING) == 6

@@ -1,4 +1,4 @@
-## Table 7 — Adapter–kernel gap
+## Table 7 - Adapter-kernel gap
 
 | quantity | value |
 |---|---|
