@@ -415,8 +415,15 @@ def build_all(results_dir):
         gap = _load(os.path.join(results_dir, "adapter_gap.json"))
 
     return {
-        "table1_rank.md": ("## Table 1 — LoRA rank sweep (all modules, lr 1e-4, seed 42)\n\n"
-                           + (table_rank_sweep(sel) if sel.get("rows")
+        "table1_rank.md": ("## Table 1 - LoRA rank sweep (all modules, lr 1e-4, seed 42)\n\n"
+                           + (table_rank_sweep(sel)
+                              + "\n\n_val EX is the standalone B2 Stage-A re-evaluation "
+                                "(n=100). The selection decision uses `selection_score` — "
+                                "the B1 per-epoch curve best EX — so where the two harnesses "
+                                "disagree (r16 55.0 re-eval vs 50.0 curve; r32 49.0 vs 52.0) "
+                                "the curve is the selection basis and the winner here (r32) "
+                                "follows it._"
+                              if sel.get("rows")
                               else table_rank_from_curves(curves)
                               + "\n\n_Partial: built from `b1_running_curves.json` "
                                 "because the sweep is still running; the selection "

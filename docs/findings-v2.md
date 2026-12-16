@@ -598,26 +598,26 @@ adopts the running pipeline instead of launching. Fallback ssh now bounded to
 existing pipeline". Single b2_pipeline.py instance confirmed by pgrep.
 
 
-### 8.9 B2 Stage A in progress (2026-12-16 23:39)
+### 8.9 B2 Stage A complete, Stage B selection written (2026-12-17 00:20)
 
-Seven of nine selection re-evaluations are written (locked 100-sample, evaluate_spider;
-all 100 scored, 0 timeouts):
+Nine of nine Stage-A re-evaluations written (locked 100-sample, evaluate_spider; all scored
+100, 0 timeouts), and Stage B wrote selection.json + selection.md. Stage C (zero-shot full
+dev) started right after.
 
-| run | stage-A EX | EM | checkpoint |
-|---|---|---|---|
-| r16_all | 55.0 | 34.0 | epoch3 (exact) |
-| r32_all | 49.0 | 33.0 | epoch3 (exact) |
-| r8_all | 44.0 | 30.0 | checkpoint-1300 (substitute) |
-| r4_all | 41.0 | 28.0 | checkpoint-2100 (substitute) |
-| r4_mlp | 33.0 | 23.0 | epoch3 (exact) |
-| r4_attn | 21.0 | 12.0 | epoch2 (exact) |
-| r4_attn lr5e5 | 14.0 | 6.0 | epoch2 (exact) |
+| run | stage-A EX | EM | curve best (selection_score) | checkpoint |
+|---|---|---|---|---|
+| r32_all | 49.0 | 33.0 | 52.0 | epoch3 (exact) |
+| r16_all | 55.0 | 34.0 | 50.0 | epoch3 (exact) |
+| r4_attn lr5e4 | 47.0 | 30.0 | 49.0 | epoch3 (exact) |
+| r8_all | 44.0 | 30.0 | 48.0 | checkpoint-1300 (substitute) |
+| r4_all | 41.0 | 28.0 | 40.0 | checkpoint-2100 (substitute) |
+| r4_attn lr2e4 | 32.0 | 18.0 | 37.0 | epoch2 (exact) |
+| r4_mlp | 33.0 | 23.0 | 34.0 | epoch3 (exact) |
+| r4_attn lr1e4 | 21.0 | 12.0 | 26.0 | epoch2 (exact) |
+| r4_attn lr5e5 | 14.0 | 6.0 | 18.0 | epoch2 (exact) |
 
-Still running: r4_attn lr2e4 and lr5e4.
-
-The re-evaluation reshuffled the top two: B1 callback gave r32 52.0 > r16 50.0; standalone
-Stage-A gives r16 55.0 > r32 49.0 (both from their exact epoch-3 adapter, so this is
-evaluation-harness variance, not substitution). B2 selects on Stage-A numbers, so the
-finalist config is currently r16/all. r4/r8 remain E64 substitutes and are daggered in the
-table. The paper must report Stage-A selection numbers and note the callback-vs-reeval
-difference.
+Winner by selection_score (the B1 per-epoch curve, per E78): r32_all lr1e-4 at 52.0. The
+standalone Stage-A harness re-ranks the top two (r16 55.0 > r32 49.0) - both from their
+exact epoch-3 adapter, so this is harness variance, not substitution; the selection rule
+uses the curve, and Table 1 now states both numbers. r4/r8 are E64 substitutes and the
+table daggers them. results/v2/selection.json is now tracked and Tables 1-3 render from it.
