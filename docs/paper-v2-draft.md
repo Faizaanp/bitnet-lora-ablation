@@ -1,9 +1,9 @@
 # BitNet b1.58 LoRA for Text-to-SQL: A Deployment-Aware Study of Ternary Adaptation
 
 > **Status: PARTIAL DRAFT.** Methods and protocol are complete and match the code
-> in `src/`. Section 4 now reports the blocks whose artifacts exist (five of
-> nine B1 runs complete plus one in flight; the adapter-gap analysis) and marks
-> everything else PENDING with no placeholder numbers. The full-dev (n = 1034)
+> in `src/`. Section 4 now reports the blocks whose artifacts exist (all nine B1
+> selection runs complete; the adapter-gap analysis) and marks everything else
+> PENDING with no placeholder numbers. The full-dev (n = 1034)
 > numbers, significance tests, engine matrix and multi-task results do not exist
 > yet, so nothing here may be quoted as the study's headline result.
 >
@@ -207,7 +207,7 @@ adapter quantization to int8/int4/ternary.
 |---|---|---|---|---|
 | B1 rank sweep | `results/v2/b1_running_curves.json` | 100 (selection sample) | 42 | complete (4 ranks) |
 | B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | complete (all, attn, mlp) |
-| B1 LR sweep | — | 100 | 42 | PENDING (three runs queued) |
+| B1 LR sweep | `results/v2/b1_running_curves.json` | 100 | 42 | complete (four LRs) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
 | Finalists, full dev | — | 1034 | {42,123,456} | PENDING (needs B2) |
 | Engine matrix, energy | — | 200 prompts | 42 | PENDING (needs Phase-2) |
@@ -276,7 +276,7 @@ apply (one seed, n = 100, adjacent best-epoch gaps of 6 points), so the
 learning-rate sweep at the r4-attn anchor and the 3-seed full-dev stage are what
 turn this into a claim.
 
-**Learning-rate sweep (in progress).** At the r4-attn anchor the 5e-5 arm is 17.0 / 18.0 / 16.0 (best 18.0) against 23.0 / 26.0 / 24.0 (best 26.0) for 1e-4 — halving the learning rate trails at every epoch, as expected when the schedule gets the same three epochs. The 2e-4 and 5e-4 arms are still running; they decide whether 1e-4 is an interior optimum or the sweep is still climbing.
+**Learning-rate sweep (complete at the r4-attn anchor).** Best-epoch EX rises monotonically with the learning rate: 5e-5 18.0 < 1e-4 26.0 < 2e-4 37.0 < 5e-4 49.0 (epoch curves 17/18/16, 23/26/24, 30/37/35, 31/46/49). Two readings follow. The default 1e-4 is badly under-tuned for attention-only adaptation — it is 23 points below 5e-4 at best epoch — so the low learning rate the v1 study called optimal is an artefact of evaluating too few epochs at a small rate. And 5e-4 is the only arm still improving at the last epoch (31 → 46 → 49) while the three lower rates all peak at epoch 2, so the optimum may lie at or above the top of the grid. Caveats: one seed and n = 100; the four LR arms span 18 to 49 points; and the best configuration in B1 overall is still r32/all at 52.0, just above the 5e-4 attention-only arm at 49.0, so the two axes interact.
 
 ### 4.3 Adapter–kernel gap (complete for the r4 adapter)
 
