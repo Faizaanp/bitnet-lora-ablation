@@ -649,3 +649,21 @@ stats_pair_best_qwen.json and seed_aggregate.json are present. After it finishes
 
 Wiring note still open for the write-up: Stage C zero-shot summaries live under
 results/b2/zero_shot_<model>/ and are not yet consumed by any table or aggregate.
+
+
+### 8.11 Phase-2 artifacts re-provisioned during Stage C (2026-12-17 00:53)
+
+While B2 Stage C ran on the GPU, tools/provision_llamacpp.sh was re-run at nice 19
+on the runtime (the stop had wiped llama.cpp/GGUF). It finished in ~10 min:
+binary /content/qvac-fabric-llm.cpp/build/bin/llama-cli, BF16 weights
+/content/bitnet_bf16, and the TQ2_0 export /content/models/bitnet.tq2_0.gguf
+(1,203,563,616 bytes), smoke test exited cleanly.
+
+`phase2_runner --stage plan` then reported:
+  bitnet_checkpoint = /content/runs/bitnet_r32_all_lr1e4/checkpoint_epoch3  (B2 winner, E79)
+  llamacpp_binary + gguf present, llamacpp_bitnet path included
+  adapter_gap = true
+  blocked_by_training = true   (correct: Stage C is running; Phase-2 must wait for idle GPU)
+
+Note: a session reallocation before Phase-2 runs would wipe these again; re-run
+provision_llamacpp.sh then if the artifacts are missing.
