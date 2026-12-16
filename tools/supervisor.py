@@ -276,6 +276,53 @@ def restore_artifacts():
     else:
         log(f"[warn] artifact restore failed entirely rc={rr.returncode}")
     tgz.unlink(missing_ok=True)
+    try:
+        fill_missing_tracked()
+    except Exception as exc:  # noqa: BLE001 — never fail a restore over this
+        log(f"[warn] tracked-file fill failed: {exc}")
+
+
+def tracked_history_files(tracked_root):
+    """All tracked b1_histories files as (run, name, path)."""
+    tracked_root = Path(tracked_root)
+    if not tracked_root.is_dir():
+        return []
+    out = []
+    for run_dir in sorted(tracked_root.iterdir()):
+        if not run_dir.is_dir():
+            continue
+        for name in ("metrics.json", "eval_history.json", "run_config.json"):
+            local = run_dir / name
+            if local.is_file():
+                out.append((run_dir.name, name, local))
+    return out
+
+
+def missing_tracked_plan(tracked_root, exists_fn):
+    """Tracked files whose runtime copy is absent (pure, testable, E85)."""
+    return [(run, name, local)
+            for run, name, local in tracked_history_files(tracked_root)
+            if not exists_fn(f"/content/runs/{run}/{name}")]
+
+
+def fill_missing_tracked():
+    """Push tracked history files whose runtime copy is missing (E85)."""
+    tracked_root = REPO / "results" / "v2" / "b1_histories"
+    files = tracked_history_files(tracked_root)
+    if not files:
+        return 0
+    probe = "; ".join(
+        f"test -f /content/runs/{run}/{name} || echo MISSING__{run}__{name}"
+        for run, name, _ in files)
+    r = ssh(probe, timeout=180, retries=2)
+    blob = (r.stdout or "") if r is not None else ""
+    pushed = 0
+    for run, name, local in files:
+        if f"MISSING__{run}__{name}" in blob:
+            scp(local, f"root@colab:/content/runs/{run}/{name}")
+            pushed += 1
+            log(f"E85 filled missing {run}/{name} from tracked b1_histories")
+    return pushed
 
 
 def pack_checkpoint(ckpt_dir, out_tgz=None, extra_dirs=None):

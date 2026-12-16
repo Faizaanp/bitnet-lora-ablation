@@ -299,3 +299,26 @@ class TestResultsMirroring:
         assert "runs/r1/metrics.json" in names
         assert "results/b2/run1/eval_summary_dev.json" in names
         assert "results/selection.json" in names
+
+
+class TestTrackedHistoryFill:
+    """E85: a completion the mirror missed must be filled from tracked copies."""
+
+    def test_missing_plan_flags_only_absent_runtime_files(self, tmp_path):
+        d = tmp_path / "bitnet_r4_all_lr1e4"
+        d.mkdir()
+        (d / "metrics.json").write_text("{}")
+        (d / "eval_history.json").write_text("[]")
+        present = {"/content/runs/bitnet_r4_all_lr1e4/metrics.json"}
+        plan = sup.missing_tracked_plan(tmp_path, lambda p: p in present)
+        assert {(r, n) for r, n, _ in plan} == {
+            ("bitnet_r4_all_lr1e4", "eval_history.json")}
+
+    def test_nothing_missing_when_all_present(self, tmp_path):
+        d = tmp_path / "r"
+        d.mkdir()
+        (d / "metrics.json").write_text("{}")
+        assert sup.missing_tracked_plan(tmp_path, lambda p: True) == []
+
+    def test_no_tracked_dir_is_empty(self, tmp_path):
+        assert sup.tracked_history_files(tmp_path / "absent") == []
