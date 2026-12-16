@@ -340,3 +340,15 @@ class TestB2Adoption:
 
     def test_already_launched_stays_launched(self):
         assert sup.adopt_if_running(9, True, False, {}) is True
+
+
+class TestE87RelaunchNoop:
+    """A refused relaunch (already running) must not consume the budget."""
+
+    def test_refusal_is_noop(self):
+        assert sup.relaunch_was_noop(
+            {"launched": False, "reason": "b2_pipeline already running"}) is True
+
+    def test_real_launch_not_noop(self):
+        assert sup.relaunch_was_noop({"launched": True}) is False
+        assert sup.relaunch_was_noop(None) is False

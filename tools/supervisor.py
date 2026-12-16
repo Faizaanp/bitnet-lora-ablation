@@ -596,6 +596,18 @@ def b2_is_complete(present, *_legacy) -> bool:
     return set(B2_DONE_FILES) <= names
 
 
+def relaunch_was_noop(res):
+    """True when launch_b2 refused because a pipeline is already running (E87).
+
+    A transient exec timeout makes b2_status return {} (not alive), so the
+    supervisor tries to relaunch a perfectly healthy B2. launch_b2 refuses
+    ("already running"); that refusal must not consume the bounded relaunch
+    budget or a real death later would go unhandled.
+    """
+    return (isinstance(res, dict) and res.get("launched") is False
+            and "already running" in str(res.get("reason", "")))
+
+
 def b2_needs_relaunch(status, relaunches, max_relaunches=3) -> bool:
     """Restart a dead B2 pipeline while work remains (E57).
 
@@ -757,9 +769,14 @@ def main():
                     if res is None:
                         ssh("cd /content/bitnet_v2 && setsid nohup python -u "
                             "notebooks/b2_pipeline.py --stage all </dev/null "
-                            ">> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_RELAUNCHED")
-                    b2_relaunches += 1
-                    log(f"B2 pipeline died - relaunch {b2_relaunches}/3: {res or 'via ssh'}")
+                            ">> /content/results/b2_pipeline.log 2>&1 & sleep 2; echo B2_RELAUNCHED",
+                            timeout=180, retries=1)
+                    if relaunch_was_noop(res):
+                        log("B2 is alive (relaunch refused as already running) - "
+                            "status timeout, not counting against the budget")
+                    else:
+                        b2_relaunches += 1
+                        log(f"B2 pipeline died - relaunch {b2_relaunches}/3: {res or 'via ssh'}")
                 elif not st.get("alive"):
                     log("[warn] B2 is dead and relaunch budget is spent; "
                         f"log tail: {str(st.get('log_tail'))[-160:]}")
