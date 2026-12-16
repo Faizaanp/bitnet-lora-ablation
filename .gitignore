@@ -50,3 +50,5 @@ results/v2/supervisor_heartbeat.txt
 
 # downloaded JSON artifact snapshots (large)
 results/v2/_download/artifacts_20261214_2300/
+
+results/v2/_download/20261217/

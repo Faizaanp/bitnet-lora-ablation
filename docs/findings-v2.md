@@ -667,3 +667,23 @@ binary /content/qvac-fabric-llm.cpp/build/bin/llama-cli, BF16 weights
 
 Note: a session reallocation before Phase-2 runs would wipe these again; re-run
 provision_llamacpp.sh then if the artifacts are missing.
+
+
+### 8.12 Stop during B2 Stage C (2026-12-17 01:40)
+
+Stopped at the user's request. Order: killed local waiter and supervisor, killed
+b2_pipeline on the runtime, bundled weights (1.71 GB, sha 97ec876e...) and all
+results/logs (114 KB, sha 55c5813c...), downloaded and hash-verified both,
+terminated the session. Balance 278.12 CU, 0.00 CU/h.
+
+State at stop: B1 9/9; B2 Stage A 9/9 and Stage B selection.json written
+(winner r32_all, selection_score 52.0; tracked copy refreshed, selection.md now
+also tracked). Stage C (zero-shot full-dev) had run its first BitNet eval for
+~1.4 h but evaluate_spider creates its output directory only at save time, so
+no results/b2/ exists and that eval restarts from zero on resume (~3.3 h). All
+Stage-A val summaries and results are inside the downloaded artifacts_b2.tgz
+and the colab_runs mirror.
+
+To resume: run tools/supervisor.py; it adopts a running B2 if one exists or
+relaunches b2_pipeline --stage all, which skips Stage A (summaries present in
+the mirror) and restarts Stage C.
