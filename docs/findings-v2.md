@@ -556,3 +556,19 @@ missing task data fails the stage; the spec's winner-seed expansion exists
 (stage_winners trains the best seed-42 config per task/model at seeds 123/456,
 then re-evaluates). Still open (Phase-2/post-B2): llama.cpp greedy flag, and
 zero-shot stage-C outputs not yet wired into a table. The supervisor appeared to die silently at 15:56 on 2026-12-14 (no traceback; training kept running). E82 found the cause: the loop was blocked inside mirror_weights' scp (timeout 1800 s per run) and wrote no heartbeat until after the weight mirror, so a wedged SSH channel was indistinguishable from a dead process. ssh/scp timeouts are now 120/240 s, one failed copy ends the cycle, and the heartbeat is written before the weight mirror.
+
+
+### 8.7 E85 - the artifact mirror can lag a completion by one poll
+
+On 2026-12-16 the stop was requested moments after r4_attn_lr2e4 finished. Its
+metrics.json was written after the last 10-minute artifact mirror snapshot, so
+the supervisor restored 7 of 8 completed runs: lr2e4 had eval_history.json but
+no metrics.json, and the relaunched runner would have treated it as pending and
+re-run it from checkpoint-2100. Caught immediately after the resume: the tracked
+copy results/v2/b1_histories/bitnet_r4_attn_lr2e4/metrics.json was pushed to
+/content/runs/bitnet_r4_attn_lr2e4/metrics.json, and done went 7 -> 8 with the
+runner proceeding to r4_attn_lr5e4.
+
+Rule: after any resume, compare done/9 with the completed curves and the
+tracked histories before trusting the runner's pending list. A tracked
+b1_histories file is the authoritative copy when the mirror is older.
