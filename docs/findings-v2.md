@@ -726,3 +726,11 @@ finalised. The un-adapted ternary base is 31 points behind 4-bit Qwen.
 B2 stage log: STAGE A skipped (9 summaries), STAGE B rewritten, STAGE C done,
 STAGE D started: finalist training run dir bitnet_best_all_r32_1e-4_seed123
 created (roster: BitNet r32/all seeds 123,456 then qwen_4bit seeds 42,123,456).
+
+
+### 8.16 Stage D first finalist epoch-1 (2026-12-17 22:46)
+
+bitnet_best_all_r32_1e-4_seed123 (finalist config r32/all lr1e-4, new seed 123):
+epoch 1 val_ex = 47.0 (100 scored, 0 timeouts) at step 700 - above the B1 seed-42
+value for the same config (41.0). Epochs 2-3 and metrics.json pending (~01:30-02:00);
+then seed456 and qwen_4bit_seed42/123/456.
