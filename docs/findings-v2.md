@@ -734,3 +734,11 @@ bitnet_best_all_r32_1e-4_seed123 (finalist config r32/all lr1e-4, new seed 123):
 epoch 1 val_ex = 47.0 (100 scored, 0 timeouts) at step 700 - above the B1 seed-42
 value for the same config (41.0). Epochs 2-3 and metrics.json pending (~01:30-02:00);
 then seed456 and qwen_4bit_seed42/123/456.
+
+
+### 8.17 Stage D seed123 epoch 2 (2026-12-18 00:25)
+
+bitnet_best_all_r32_1e-4_seed123: epoch1 47.0, epoch2 51.0 (each 100 scored, 0 timeouts).
+Compare seed-42 B1 curve for the same config: [32,40,37] at these epochs? No - B1 r32 seed42
+was [41.0, 52.0, 49.0] (see b1_running_curves); seed123 is [47.0, 51.0, ?]. Epoch 3 evals and
+metrics.json due ~02:00, then seed456 and qwen_4bit seeds 42/123/456.
