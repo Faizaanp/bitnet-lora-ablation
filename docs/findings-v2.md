@@ -687,3 +687,18 @@ and the colab_runs mirror.
 To resume: run tools/supervisor.py; it adopts a running B2 if one exists or
 relaunches b2_pipeline --stage all, which skips Stage A (summaries present in
 the mirror) and restarts Stage C.
+
+
+### 8.13 Resumed 2026-12-17 16:51; B2 resumed in Stage C
+
+L4 capacity was temporarily unavailable for ~20 min (retries every 180 s; no G4
+used). GPU allocated ~17:11, provisioned 17:13:49, artifacts restored via scp
+17:14:30 (mirror lagged snapshot had 186 JSONs), weights restored 17:23-17:36
+(9 runs incl. r8 checkpoint-1300), B1 runner launched 17:36:33 and skipped all
+nine completed runs, B2 preflight passed and B2 relaunched 17:39:32 via launcher
+('launched': True). Stage A skips from restored summaries; Stage C zero-shot
+restarts from zero (the killed partial eval was never written). Single b2
+python process confirmed; supervisor heartbeat fresh 17:49:51.
+
+Stage C ETA: BitNet zero-shot ~21:00, Qwen ~00:30; then Stage D (BitNet r32/all
+seeds 123/456 + Qwen seeds 42/123/456), E, F.
