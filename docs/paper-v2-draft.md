@@ -305,9 +305,19 @@ This is one adapter, one seed. Phase-2 repeats it for the B2 finalist and adds
 the A1-A4 accuracy/latency matrix, which is where the gap becomes a cost rather
 than a collapse.
 
-### 4.4 Zero-shot full-dev baselines (in progress)
+### 4.4 Zero-shot full-dev baselines (complete)
 
-Without any adapter, the BitNet b1.58-2B base model solves **20.6%** of the 1034-example Spider dev set by execution accuracy (exact match 3.87%; zero timeouts, zero missing databases), measured by the same harness used for the finalists (Table 8). The Qwen2.5-3B 4-bit zero-shot baseline is still running; the comparison against the fine-tuned finalists follows once it lands.
+Without any adapter, on the full 1034-example Spider dev set, under the same harness as the
+finalists (zero timeouts, zero missing databases):
+
+| base model (no adapters) | full-dev EX | full-dev EM | n |
+|---|---|---|---|
+| BitNet b1.58-2B-4T (BF16 base) | **20.6%** | 3.87% | 1034 |
+| Qwen2.5-3B 4-bit (NF4 base) | **51.7%** | 10.15% | 1034 |
+
+The un-adapted ternary base trails the 4-bit Qwen base by 31 points of execution accuracy:
+whatever the fine-tuned finalists achieve, closing that gap is the adaptation's job, and
+the zero-shot numbers are the floor against which Tables 4-5 are read.
 
 ### 4.5 Not yet reported
 

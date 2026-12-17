@@ -713,3 +713,16 @@ Stage C's BitNet zero-shot run finished on the full 1034-example dev split:
 (no adapters, --zero_shot, base microsoft/bitnet-b1.58-2B-4T-bf16). Summary
 copied to results/v2/b2/zero_shot_bitnet/eval_summary_dev.json; table8_zero_shot.md
 now shows it and lists Qwen as PENDING. Qwen zero-shot is the running Stage C job.
+
+
+### 8.15 Stage C complete, Stage D launched (2026-12-17 21:34)
+
+Zero-shot full-dev (n=1034, 0 timeouts):
+  bitnet base   EX 20.6%  EM 3.87%
+  qwen_4bit base EX 51.74% EM 10.15%
+Both summaries copied to results/v2/b2/zero_shot_*/; Table 8 complete; paper 4.4
+finalised. The un-adapted ternary base is 31 points behind 4-bit Qwen.
+
+B2 stage log: STAGE A skipped (9 summaries), STAGE B rewritten, STAGE C done,
+STAGE D started: finalist training run dir bitnet_best_all_r32_1e-4_seed123
+created (roster: BitNet r32/all seeds 123,456 then qwen_4bit seeds 42,123,456).
