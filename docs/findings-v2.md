@@ -742,3 +742,31 @@ bitnet_best_all_r32_1e-4_seed123: epoch1 47.0, epoch2 51.0 (each 100 scored, 0 t
 Compare seed-42 B1 curve for the same config: [32,40,37] at these epochs? No - B1 r32 seed42
 was [41.0, 52.0, 49.0] (see b1_running_curves); seed123 is [47.0, 51.0, ?]. Epoch 3 evals and
 metrics.json due ~02:00, then seed456 and qwen_4bit seeds 42/123/456.
+
+
+### 8.18 Stop during Stage D seed123 epoch 3 (2026-12-18 01:00)
+
+Stopped at the user's request. Order: cancelled the 03:17 scheduled check, killed
+the local waiter and supervisor, killed b2_pipeline plus its train_bitnet child
+on the runtime, bundled weights (3.26 GB, sha e07695d5...) and results
+(290 KB, sha badfbc0f...), downloaded and hash-verified both, terminated the
+session (balance 256.80 CU, 0.00 CU/h).
+
+State at stop: B1 9/9; B2 Stage A/B/C complete (zero-shot baselines BitNet 20.6% /
+Qwen 51.74% EX n=1034); Stage D first finalist
+bitnet_best_all_r32_1e-4_seed123 was interrupted mid epoch 3 at ~step 1640:
+epochs 1-2 scored 47.0 and 51.0 (checkpoints 1400-1600 and checkpoint_epoch1/2
+preserved). metrics.json absent for it; seed456 and the three Qwen seeds never
+started; Stage E/F not run.
+
+Resume: tools/supervisor.py -> allocate/provision/restore artifacts+weights
+(incl. r8 checkpoint and seed123 checkpoint-1600) -> B2 --stage all skips
+A (summaries), rewrites B, skips completed C summaries (both zero_shot
+summaries exist on runtime/mirror!), and Stage D resumes seed123 from
+checkpoint-1600 (--resume in b2_pipeline picks checkpoints), then seed456/Qwen,
+then Stage E/F.
+
+NOTE: Stage C outputs (zero_shot_bitnet and zero_shot_qwen_4bit summaries) exist
+on the runtime and mirror; Stage C is idempotent (skips existing summaries), so
+resume will not re-run them. Phase-2 artifacts were provisioned in the 17:39
+session but were wiped by this stop; re-run tools/provision_llamacpp.sh later.
