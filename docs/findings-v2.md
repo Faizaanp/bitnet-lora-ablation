@@ -702,3 +702,14 @@ python process confirmed; supervisor heartbeat fresh 17:49:51.
 
 Stage C ETA: BitNet zero-shot ~21:00, Qwen ~00:30; then Stage D (BitNet r32/all
 seeds 123/456 + Qwen seeds 42/123/456), E, F.
+
+
+### 8.14 First full-dev result: BitNet base zero-shot (2026-12-17 ~20:30)
+
+Stage C's BitNet zero-shot run finished on the full 1034-example dev split:
+
+  execution_accuracy 20.6%  exact_match 3.87%  n=1034  ex_timeouts=0
+
+(no adapters, --zero_shot, base microsoft/bitnet-b1.58-2B-4T-bf16). Summary
+copied to results/v2/b2/zero_shot_bitnet/eval_summary_dev.json; table8_zero_shot.md
+now shows it and lists Qwen as PENDING. Qwen zero-shot is the running Stage C job.
