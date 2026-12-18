@@ -822,3 +822,14 @@ llama-cli, downloading BF16, exporting TQ2_0 GGUF. CPU-only, niced; B2
 untouched (pid 12041). Note: `colab ssh -- "<cmd> ... &"` launches the
 remote command but the CLI itself can hang on exit; the detached process is
 unaffected, so kill the local ssh/colab tree after checking via exec.
+
+
+Provisioning finished cleanly: llama-cli 6.75 MB at
+/content/qvac-fabric-llm.cpp/build/bin/llama-cli, TQ2_0 export
+/content/models/bitnet.tq2_0.gguf 1,203,563,616 bytes, smoke test exited.
+`phase2_runner --stage plan` then reported bitnet_checkpoint
+r32_all/checkpoint_epoch3, qwen_checkpoint null (not trained yet),
+paths [hf_eager_bitnet, hf_compile_bitnet, llamacpp_bitnet],
+adapter_gap true, blocked_by_training true (seed456 at 387/2100, 6.2 s/it).
+Local server restart at ~22:05 cancelled the shell watchers only; the
+detached supervisor (pid 10596) and remote B2/provisioning were unaffected.
