@@ -770,3 +770,28 @@ NOTE: Stage C outputs (zero_shot_bitnet and zero_shot_qwen_4bit summaries) exist
 on the runtime and mirror; Stage C is idempotent (skips existing summaries), so
 resume will not re-run them. Phase-2 artifacts were provisioned in the 17:39
 session but were wiped by this stop; re-run tools/provision_llamacpp.sh later.
+
+
+### 8.19 Resume after the 01:00 stop (2026-12-18 evening) - E89
+
+Resumed 19:03 (L4 allocated 19:13 after two capacity waits; provisioned 19:15).
+Artifacts restored 19:16 (215 JSONs; the exec restore hit FileNotFoundError ->
+scp fallback) and weights restored 19:20-19:36 including seed123
+checkpoint-1600 and the eight B1 adapters. B1 runner relaunched 19:41, done=9;
+B2 preflight passed and B2 was relaunched 19:55 via the supervisor's ssh
+fallback (exec launch_b2 timed out at 19:55:37). b2_pipeline skipped Stage A
+and C, rewrote B, and resumed seed123 from checkpoint-1600 (confirmed
+1707/2100 at 20:08; epoch-3 eval due ~20:55). A second L4 was attempted at
+19:38 and refused ("Allocation refused (precondition failed)"): the account
+allows one active session; the study stays single-L4.
+
+E89 (high, fixed): the supervisor wedged 19:55-20:09 in the ssh fallback.
+The direct colab.exe exited on timeout, but its ssh.exe child + ProxyCommand
+python survived holding the stdout/stderr pipes; subprocess.run's timeout
+path then blocked in communicate() forever (no heartbeat, no log, while B2
+ran fine). Fixed tools/supervisor.py run(): Popen + on timeout kill the whole
+tree (taskkill /F /T /PID on Windows, killpg on POSIX) and drain the pipes
+with a 15 s bound. Regression test in tests/test_supervisor_logic.py. The
+hung supervisor tree + orphan ssh (pid 6700) were killed and the supervisor
+restarted 20:15; it adopted the running B2 at 20:18:02 (E86 path).
+Test count 328.

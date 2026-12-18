@@ -9,6 +9,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -91,6 +93,25 @@ class TestB1Total:
         runner = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runner)
         assert sup.B1_TOTAL == len(runner.SWEEP)
+
+
+class TestRunTimeoutDoesNotWedge:
+    """E89: a timed-out helper that leaves a grandchild holding the stdout/stderr
+    pipes used to block subprocess.run in communicate() forever (the supervisor
+    froze 19:55-20:09 after its ssh fallback launched B2). run() must kill the
+    whole tree and raise TimeoutExpired promptly."""
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="pipe-inheritance wedge is Windows-specific")
+    def test_grandchild_holding_pipes_does_not_block_timeout(self):
+        import time
+        t0 = time.monotonic()
+        script = ("import subprocess, sys, time\n"
+                  "subprocess.run([sys.executable, '-c', "
+                  "'import time; time.sleep(120)'])\n")
+        with pytest.raises(Exception) as ei:
+            sup.run([sys.executable, "-c", script], timeout=2)
+        assert ei.type.__name__ == "TimeoutExpired"
+        assert time.monotonic() - t0 < 45
 
 
 class TestCheckpointRestoreRoundTrip:

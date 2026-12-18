@@ -41,7 +41,44 @@ CAPACITY_MARKERS = ("503", "capacity", "Allocation refused", "precondition faile
 
 
 def run(args, timeout=900, check=False):
-    r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    """subprocess.run with a tree-kill timeout (E89).
+
+    Observed 2026-12-18: the `colab ssh` fallback launched B2, the direct
+    colab.exe exited on timeout, but its ssh.exe child (plus ProxyCommand
+    python) survived and inherited the stdout/stderr pipes. subprocess.run's
+    TimeoutExpired path then blocked forever in communicate() waiting for
+    those pipes to close - the loop froze silently while B2 ran. Kill the
+    whole tree and bound the drain instead.
+    """
+    popen_kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
+                "text": True}
+    if os.name != "nt":
+        popen_kw["start_new_session"] = True
+    proc = subprocess.Popen(args, **popen_kw)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=60)
+        else:
+            import signal
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+        try:
+            out, err = proc.communicate(timeout=15)
+        except subprocess.TimeoutExpired:
+            for stream in (proc.stdout, proc.stderr):
+                try:
+                    stream.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            out, err = "", ""
+        raise subprocess.TimeoutExpired(args, timeout, output=out,
+                                       stderr=err)
+    r = subprocess.CompletedProcess(args, proc.returncode, out, err)
     if check and r.returncode != 0:
         raise RuntimeError(f"{args[:3]} rc={r.returncode}: {(r.stderr or r.stdout)[:300]}")
     return r
