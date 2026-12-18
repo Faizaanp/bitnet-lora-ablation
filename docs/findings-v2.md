@@ -809,3 +809,16 @@ training_time_sec (5233.6 s) covers the resumed process only, not the
 results/v2/b1_histories/bitnet_best_all_r32_1e-4_seed123/.
 Stage D moved on to bitnet_best_all_r32_1e-4_seed456 (run_config.json at
 21:25); then qwen_4bit_seed42/123/456, Stage E (6 full-dev evals), Stage F.
+
+
+### 8.21 Phase-2 artifacts provisioning restarted during Stage D seed456 (2026-12-18 21:44)
+
+The 19:13 session reallocation had wiped llama.cpp/GGUF/BF16 from the runtime.
+Pushed tools/provision_llamacpp.sh to /content and started it detached at
+nice 19 while bitnet_best_all_r32_1e-4_seed456 trains on the GPU (same
+pattern as 8.11 during Stage C): pid 39169, log
+/content/provision_llamacpp.log, cloning qvac-fabric-llm.cpp then building
+llama-cli, downloading BF16, exporting TQ2_0 GGUF. CPU-only, niced; B2
+untouched (pid 12041). Note: `colab ssh -- "<cmd> ... &"` launches the
+remote command but the CLI itself can hang on exit; the detached process is
+unaffected, so kill the local ssh/colab tree after checking via exec.

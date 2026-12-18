@@ -54,3 +54,6 @@ results/v2/_download/artifacts_20261214_2300/
 results/v2/_download/20261217/
 
 results/v2/_download/20261218/
+
+# local progress watcher scratch
+results/v2/wait_*.txt
