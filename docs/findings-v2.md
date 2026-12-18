@@ -833,3 +833,37 @@ paths [hf_eager_bitnet, hf_compile_bitnet, llamacpp_bitnet],
 adapter_gap true, blocked_by_training true (seed456 at 387/2100, 6.2 s/it).
 Local server restart at ~22:05 cancelled the shell watchers only; the
 detached supervisor (pid 10596) and remote B2/provisioning were unaffected.
+
+
+### 8.22 Stop during Stage D seed456 epoch 3 (2026-12-19 01:00)
+
+Stopped at the user's request ("lets stop for today"). Order: killed the local
+supervisor (pids 5812/10596) and the seed456 watcher first (so nothing could
+relaunch B2), then remote stop script killed b2_pipeline.py (0 train_bitnet /
+train_qwen / b2 left), captured state, bundled weights and results, downloaded
+both, verified sha256 on both ends, terminated the session, confirmed 0 active
+sessions / 0.00 CU/h, balance 441.44 CU.
+
+State at stop: B1 9/9; B2 Stage A/B/C complete; Stage D seed123 COMPLETE
+(epochs 47.0/51.0/48.0); seed456 epoch1 48.0 (step 700), epoch2 51.0
+(step 1400; both 100 scored, 0 timeouts), interrupted during epoch 3 after
+checkpoint-1400: checkpoint-1200/1300/1400 and checkpoint_epoch1/2 preserved,
+metrics.json absent. qwen_4bit_seed42/123/456 never started; Stage E/F not run.
+Phase-2 llama.cpp + TQ2_0 GGUF had been provisioned during seed456 (8.21) but
+session termination wipes them; re-run tools/provision_llamacpp.sh after the
+next resume.
+
+Bundles (results/v2/_download/20261219/, both verified locally):
+  all_weights.tgz  5,561,753,753 bytes  sha256 ca2c2961f53f835e49bac0b6569386278940244a7e7ac805f7356c3af3048869
+  artifacts_d.tgz        176,488 bytes  sha256 bb690a6da4c288b8a731bb10d42cdaa268294267ccf95513f67c18ccdf144add
+
+Tracked seed456 partial histories copied to
+results/v2/b1_histories/bitnet_best_all_r32_1e-4_seed456/ (eval_history.json,
+run_config.json; no metrics.json). Stop state also recorded in
+results/v2/b1_running_curves.json -> stop_state.
+
+Resume: tools/supervisor.py -> L4 wait -> provision -> restore artifacts +
+weights (incl. seed456 checkpoint-1400 and checkpoint_epoch1/2, seed123 all) ->
+B2 --stage all skips A/C, rewrites B, resumes seed456 from checkpoint-1400
+(epoch 3 then eval; epochs 1-2 remain in eval_history), then qwen_4bit_seed42/
+123/456, Stage E, Stage F. Re-provision llama.cpp before Phase-2.
