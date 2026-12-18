@@ -795,3 +795,17 @@ with a 15 s bound. Regression test in tests/test_supervisor_logic.py. The
 hung supervisor tree + orphan ssh (pid 6700) were killed and the supervisor
 restarted 20:15; it adopted the running B2 at 20:18:02 (E86 path).
 Test count 328.
+
+
+### 8.20 Stage D seed123 complete (2026-12-18 21:25)
+
+bitnet_best_all_r32_1e-4_seed123 finished: epochs 47.0 / 51.0 / 48.0
+(3 x 100 scored, 0 timeouts), metrics.json written (train loss 0.1493,
+final_val_loss NaN as in 7 of 9 B1 BitNet runs), adapter 165 MB,
+peak 14.85 GB, resumed at checkpoint-1600. Curve compared with seed42
+[41.0, 52.0, 49.0]: both peak at epoch 2, seed123's peak 51.0 vs 52.0.
+training_time_sec (5233.6 s) covers the resumed process only, not the
+01:00-stopped prefix. Histories copied to
+results/v2/b1_histories/bitnet_best_all_r32_1e-4_seed123/.
+Stage D moved on to bitnet_best_all_r32_1e-4_seed456 (run_config.json at
+21:25); then qwen_4bit_seed42/123/456, Stage E (6 full-dev evals), Stage F.
