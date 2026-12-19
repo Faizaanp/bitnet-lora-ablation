@@ -907,3 +907,19 @@ entries from a verified all_weights.tgz into results/v2/colab_runs/_weights
 Run it after every stop-bundle download before the next resume, since the
 background weight mirror can silently return 0 when ssh/tar exceeds its
 bounded timeout on multi-GB checkpoints. Two tests added.
+
+
+### 8.24 Stage D seed456 complete, qwen_4bit_seed42 started (2026-12-19 16:24)
+
+bitnet_best_all_r32_1e-4_seed456 finished (tracked histories copied from
+mirror 20261219_162053): epochs 48.0 / 51.0 / 57.0 (each 100 scored, 0
+timeouts; eval_time 1062.8 / 1052.2 / 1202.1 s), final_train_loss 0.148854,
+adapter 165.05 MB, peak 14.85 GB. Resume from checkpoint-1400 (restored from
+stop bundle, E90) preserved epochs 1-2; metrics training_time_sec 6447.4 s
+covers the resumed process only (epochs 1-2 were before the 01:00 stop).
+Finalist BitNet curves now: seed42 [41,52,49], seed123 [47,51,48],
+seed456 [48,51,57]; seed456 improves through epoch 3 (unlike seed42/123).
+
+B2 moved to qwen_4bit_seed42 at ~16:24: run_config.json written (first
+`train_qwen.py` hardware run): rank 4, attn-only, lr 2e-4, 3 epochs, effective
+batch 8. Supervisor done=11/9 (counts metrics.json runs), healthy.
