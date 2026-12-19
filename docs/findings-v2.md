@@ -890,7 +890,7 @@ optimizer.pt), which made Stage D restart from zero (~3 h waste).
 
 Fix: paused local supervisor and killed remote B2/trainer; extracted complete
 checkpoint-1400 + checkpoint_epoch1/2 from the verified stop bundle
-_results/v2/_download/20261219/all_weights.tgz (794 MB tar) into local
+results/v2/_download/20261219/all_weights.tgz (794 MB tar) into local
 _weights/bitnet_best_all_r32_1e-4_seed456 (so future restores include it);
 pushed tar + tracked eval_history.json (epochs 1-2 preserved 48.0/51.0);
 extracted in place (no deletions); relaunched B2 via remote_ops launch_b2;
@@ -899,3 +899,11 @@ supervisor at 14:22:20; it adopted the running B2 at 14:25:11. Only ~20
 steps (~2.5 min) of fresh epoch-1 training were discarded. Phase-2 llama.cpp
 provisioning restarted at ~14:27 niced during seed456 training (pids
 11940/11941, log /content/provision_llamacpp.log).
+
+
+Guard for E90: tools/ingest_stop_weights.py extracts only bitnet_*/qwen_*
+entries from a verified all_weights.tgz into results/v2/colab_runs/_weights
+(in place, never deletes; tests in tests/test_ingest_stop_weights.py).
+Run it after every stop-bundle download before the next resume, since the
+background weight mirror can silently return 0 when ssh/tar exceeds its
+bounded timeout on multi-GB checkpoints. Two tests added.
