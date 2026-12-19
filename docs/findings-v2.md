@@ -923,3 +923,13 @@ seed456 [48,51,57]; seed456 improves through epoch 3 (unlike seed42/123).
 B2 moved to qwen_4bit_seed42 at ~16:24: run_config.json written (first
 `train_qwen.py` hardware run): rank 4, attn-only, lr 2e-4, 3 epochs, effective
 batch 8. Supervisor done=11/9 (counts metrics.json runs), healthy.
+
+
+qwen_4bit_seed42 training verified live: pid 39203 running
+`src/train_qwen.py --rank 4 --target_modules q_proj k_proj v_proj o_proj
+--learning_rate 2e-4 --seed 42`; first checkpoint-100 saved; GPU 16.8 GB
+VRAM at 100% util; ~5.5 s/it over 2100 steps (700/epoch, effective batch 8)
+=> ~3.2 h training + ~15 min of 100-example epoch evals per Qwen seed.
+That puts qwen_4bit_seed42 metrics around 19:40-20:00 and all three Qwen
+seeds around 09:30-10:00 on Dec 20 if the rate holds (earlier 6-10 h total
+Qwen estimate was optimistic; ~9-10 h measured-rate projection).
