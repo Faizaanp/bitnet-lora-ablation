@@ -933,3 +933,17 @@ VRAM at 100% util; ~5.5 s/it over 2100 steps (700/epoch, effective batch 8)
 That puts qwen_4bit_seed42 metrics around 19:40-20:00 and all three Qwen
 seeds around 09:30-10:00 on Dec 20 if the rate holds (earlier 6-10 h total
 Qwen estimate was optimistic; ~9-10 h measured-rate projection).
+
+
+### 8.25 Stage D qwen_4bit_seed42 complete; qwen_4bit_seed123 training (2026-12-19 20:14)
+
+qwen_4bit_seed42 finished (histories copied to
+results/v2/b1_histories/qwen_4bit_seed42/): epochs 69.0 / 81.0 / 79.0 (100
+scored each, 0 timeouts; eval_time 346.3 / 398.1 / 417.6 s — much faster
+than BitNet's ~1100 s), final_train_loss 0.135872, final_val_loss NaN,
+training_time_sec 13769.0 (3.82 h whole run), adapter 7.07 MB, peak 12.11 GB,
+rank 4 attn-only lr 2e-4 seed 42. Epoch-3 eval writes ~57 min after the
+20:14 watcher tick; B2 moved straight to qwen_4bit_seed123: run_config.json
+present, live pid ~13050 MiB/23 GB, 100% GPU, ~4.1 s/it at 175/2100 (about
+16 min in). Projection: seed123 ~4.1 s/it => ~2.4 h train + ~18 min evals
+=> metrics ~23:00; then seed456 ~02:00, Stage E afterwards.
