@@ -947,3 +947,14 @@ rank 4 attn-only lr 2e-4 seed 42. Epoch-3 eval writes ~57 min after the
 present, live pid ~13050 MiB/23 GB, 100% GPU, ~4.1 s/it at 175/2100 (about
 16 min in). Projection: seed123 ~4.1 s/it => ~2.4 h train + ~18 min evals
 => metrics ~23:00; then seed456 ~02:00, Stage E afterwards.
+
+
+### 8.26 Stage D qwen_4bit_seed123 complete; qwen_4bit_seed456 next (2026-12-19 23:49)
+
+qwen_4bit_seed123 finished (tracked histories copied to
+results/v2/b1_histories/qwen_4bit_seed123/): epochs 76.0 / 81.0 / 82.0
+(100 scored each, 0 timeouts; eval_time 393.8 / 424.4 / 392.2 s),
+final_train_loss 0.135399, final_val_loss NaN, training_time_sec 13816.1
+(3.84 h), adapter 7.07 MB, peak 12.11 GB. Qwen curves so far: seed42
+[69,81,79], seed123 [76,81,82]. B2 proceeds to qwen_4bit_seed456 (last
+finalist in Stage D), projected ~3.8 h + eval -> ~03:40 Dec 20, then Stage E.
