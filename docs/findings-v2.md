@@ -958,3 +958,9 @@ final_train_loss 0.135399, final_val_loss NaN, training_time_sec 13816.1
 (3.84 h), adapter 7.07 MB, peak 12.11 GB. Qwen curves so far: seed42
 [69,81,79], seed123 [76,81,82]. B2 proceeds to qwen_4bit_seed456 (last
 finalist in Stage D), projected ~3.8 h + eval -> ~03:40 Dec 20, then Stage E.
+
+
+qwen_4bit_seed456 confirmed running: train_qwen pid live, 15/2100 at ~6 s/it
+(GPU 21.05 GB / 23 GB, 100% util) -> projected metrics ~03:15-03:40 Dec 20;
+Stage E full-dev evals start immediately after. Watcher re-armed for
+qwen_4bit_seed456/metrics.json.
