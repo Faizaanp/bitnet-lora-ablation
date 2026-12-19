@@ -964,3 +964,37 @@ qwen_4bit_seed456 confirmed running: train_qwen pid live, 15/2100 at ~6 s/it
 (GPU 21.05 GB / 23 GB, 100% util) -> projected metrics ~03:15-03:40 Dec 20;
 Stage E full-dev evals start immediately after. Watcher re-armed for
 qwen_4bit_seed456/metrics.json.
+
+
+### 8.27 Stop during Stage D qwen_4bit_seed456 epoch 2 (2026-12-20 01:46)
+
+Stopped at the user's request ("lets stop for today"). Order: killed local
+supervisor (pids 5160/6348) and watcher first; remote stop script killed
+b2_pipeline.py / train_qwen.py (left 0 each), captured state, bundled weights
+and results; downloaded both to results/v2/_download/20261220/, verified
+sha256 on both ends, ran tools/ingest_stop_weights.py into local _weights
+(E90 lesson: 14 runs / 545 entries incl. qwen456 checkpoint-800, complete
+qwen42/123 and BitNet finalists), terminated the session (0 sessions, 0.00
+CU/h, balance 408.78 CU), recorded stop_state in b1_running_curves.json.
+
+State at stop: B1 9/9; Stage A/B/C complete. Stage D finalists:
+bitnet seed123 COMPLETE 47/51/48; bitnet seed456 COMPLETE 48/51/57;
+qwen_4bit_seed42 COMPLETE 69/81/79; qwen_4bit_seed123 COMPLETE 76/81/82;
+qwen_4bit_seed456 INTERRUPTED in epoch 2: epoch1 = 75.0 (100 scored, 0
+timeouts), resumed FROM checkpoint-1400-fixed run; checkpoints 600/700/800 +
+checkpoint_epoch1 preserved, no metrics.json. Stage E/F never started;
+Phase-2 llama.cpp/GGUF provisioned during training but wiped by termination.
+
+Bundles (verified local hashes):
+  all_weights.tgz  4,902,604,555 bytes  sha256 f4cf2b6b1b875026ecd61af18d35f8cd1d72f51a0bea338b4f00346fe1186020
+  artifacts_d.tgz        290,644 bytes  sha256 b5e5d9b3d2b22b06750916f26059f73c8ed148b98816d8081bec7791438f8e84
+
+Tracked partial histories copied to results/v2/b1_histories/qwen_4bit_seed456/
+(eval_history.json epoch1 75.0, run_config.json; no metrics.json).
+
+Resume: tools/supervisor.py -> L4 alloc -> provision -> restore artifacts
+(JSON) -> restore_weights now finds all 14 runs in local _weights (E90
+ingest done) -> B2 skips A/C, skips seed123/456/qwen42/qwen123, resumes
+qwen_4bit_seed456 from checkpoint-800 (epoch 2/3 + evals; epoch1 in
+eval_history), then Stage E (6 full-dev evals), Stage F, Phase-2 (re-run
+tools/provision_llamacpp.sh), Phase-3, Tables 4-6/§4.5/Abstract.
