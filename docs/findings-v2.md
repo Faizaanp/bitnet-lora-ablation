@@ -867,3 +867,35 @@ weights (incl. seed456 checkpoint-1400 and checkpoint_epoch1/2, seed123 all) ->
 B2 --stage all skips A/C, rewrites B, resumes seed456 from checkpoint-1400
 (epoch 3 then eval; epochs 1-2 remain in eval_history), then qwen_4bit_seed42/
 123/456, Stage E, Stage F. Re-provision llama.cpp before Phase-2.
+
+
+### 8.23 Resume 2026-12-19 afternoon: seed456 checkpoint restored from stop bundle (E90)
+
+Resumed 13:37; L4 allocated 13:44:30 after one capacity wait; provisioned
+13:46; JSON artifacts restored 13:47 (233 files via scp after exec restore
+failed as before); weight restore 13:53-14:07 restored all 10 mirrored runs;
+B1 runner relaunched 14:07:40 (done 10/9); B2 launched 14:10:23.
+
+E90 (caught 14:12, recovered by 14:25): B2's seed456 run started training from
+step 0 instead of checkpoint-1400: "[resume] ignored incomplete checkpoint(s):
+checkpoint-1400, checkpoint-1300, ...; no resumable checkpoint-* dir; starting
+fresh". Two causes compounding: (1) local colab_runs/_weights had no
+seed456 entry (evening weight mirror produced no "weights mirrored" lines
+after 01:34, silently returning 0; ssh calls were timing out; remote_weights
+tars ~3.5GB and can exceed its 120 s timeout); (2) artifact restore recreates
+runs/**/*.json including checkpoint-N/{trainer_state,adapter_config,
+tokenizer_config}.json, so JSON-only checkpoint-* directories exist on the
+fresh runtime. latest_resumable_checkpoint correctly refused them (no
+optimizer.pt), which made Stage D restart from zero (~3 h waste).
+
+Fix: paused local supervisor and killed remote B2/trainer; extracted complete
+checkpoint-1400 + checkpoint_epoch1/2 from the verified stop bundle
+_results/v2/_download/20261219/all_weights.tgz (794 MB tar) into local
+_weights/bitnet_best_all_r32_1e-4_seed456 (so future restores include it);
+pushed tar + tracked eval_history.json (epochs 1-2 preserved 48.0/51.0);
+extracted in place (no deletions); relaunched B2 via remote_ops launch_b2;
+verified "Resuming from: .../checkpoint-1400" and 1403/2100. Restarted
+supervisor at 14:22:20; it adopted the running B2 at 14:25:11. Only ~20
+steps (~2.5 min) of fresh epoch-1 training were discarded. Phase-2 llama.cpp
+provisioning restarted at ~14:27 niced during seed456 training (pids
+11940/11941, log /content/provision_llamacpp.log).
