@@ -62,3 +62,6 @@ results/v2/_download/20261219/
 results/v2/_stop_*.log
 
 results/v2/_download/20261220/
+
+# Results/artifacts are kept local only (summarized in README + docs/tables)
+results/

@@ -13,57 +13,128 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
   kernels (bitnet.cpp), incomplete training details, single-seed results
   without variance analysis. Those five items drive the v2 design.
 - **v2 (this repo, in progress)**: a deployment-aware extension that fixes all
-  five concerns and adds new contributions. **Status: code complete and
-  test-verified (74 tests); training execution not yet run** — no v2 accuracy
-  numbers exist yet. See
-  `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md` and the
-  running log `docs/findings-v2.md`.
+  five concerns and adds new contributions: variance-aware LoRA ablation,
+  the adapter–kernel gap (A1–A4 escape paths), a same-hardware engine matrix
+  with energy, and multi-task transfer. Draft:
+  `docs/paper-v2-draft.md`; design:
+  `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`; running
+  log: `docs/findings-v2.md`.
 
-## Current status & how to resume
+## v2 results so far (as of 2026-12-21 00:45)
+
+> Results artifacts are kept locally under `results/v2/` (gitignored) and
+> summarized here. Paper tables are generated into `docs/tables/`.
+
+### Status
 
 | Component | State |
 |---|---|
-| Data pipeline (5600 train / 1400 val / 1034 dev, locked 100-sample) | verified on the Kaggle Spider mirror (166 SQLite DBs) |
-| Training stack (offset-mapping completion masking, seeding, 100-step checkpoints, `--resume`) | 74 tests passing |
-| B1 sweep runner (9 configs, idempotent, auto-chain) | `notebooks/b1_local_runner.py` |
-| B2/B3 pipeline (selection → finalists → full-dev → stats) | `notebooks/b2_pipeline.py` |
-| Colab ops (setup, Drive mirror, snapshot sync) | `tools/setup_runtime.sh`, `tools/mirror_to_drive.sh`, `tools/sync_colab.py` |
-| v2 results | **none yet** (execution pending GPU availability) |
+| B1 sweep (9 configs: rank / modules / LR) | **9/9 complete** |
+| B2 Stage A selection re-evals | **9/9 complete** |
+| B2 Stage B selection (`results/v2/selection.json`) | **complete** — winner `r32/all lr 1e-4` (selection_score 52.0) |
+| B2 Stage C zero-shot full-dev baselines | **complete** |
+| B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
+| B2 Stage E full-dev evals (n=1034, 6 finalists) | **2/6 complete** (BitNet seed42, seed123); remaining 4 pending |
+| B2 Stage F statistics (`seed_aggregate`, paired tests) | pending (after Stage E) |
+| Phase-2 engine matrix + adapter gap + A1–A4 escape paths | pending (tooling ready; A3 converter patch verified) |
+| Phase-3 multi-task transfer | pending |
+| Tests | **348 passing** |
 
-Resume (needs one L4 runtime alive for ~4.5 h per config):
+### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
 
-```bash
-# on the runtime
-bash /content/setup_runtime.sh          # repo + Spider + prepared splits (~4 min)
-cd /content/bitnet_v2
-python -u notebooks/b1_local_runner.py   # 9 configs, resumable
-python -u notebooks/b2_pipeline.py       # selection -> finalists -> stats
-```
+Selection basis is the best per-epoch val-EX (`selection_score`; B1 curve).
+Standalone Stage-A re-evaluation of the surviving checkpoints is kept as a
+separate column in `results/v2/selection.json` / Table 1 (it disagrees on the
+top two — r16 55.0 vs r32 49.0 — documented as harness variance; r4/r8
+best-epoch adapters were lost to an earlier runtime reclaim and are daggered).
+
+| Axis | Result (curve best-epoch val EX) |
+|---|---|
+| Rank (all modules, lr 1e-4) | r4 40.0 → r8 48.0 → r16 50.0 → **r32 52.0** |
+| Modules at r4/all anchor (lr 1e-4) | all **40.0** > mlp 34.0 > attn 26.0 |
+| LR at r4/attn anchor | 5e-5 18.0 < 1e-4 26.0 < 2e-4 37.0 < **5e-4 49.0** |
+| **Selected config** | **r32 / all modules / lr 1e-4** |
+
+v1's "rank 4 optimal" and "attention-only optimal" claims are contradicted at
+every epoch by this sweep.
+
+### Zero-shot full-dev baselines (n=1034, no adapters)
+
+| base model | full-dev EX | EM | n | timeouts |
+|---|---:|---:|---:|---:|
+| BitNet b1.58-2B-4T (BF16 base) | **20.60%** | 3.87% | 1034 | 0 |
+| Qwen2.5-3B NF4 | **51.74%** | 10.15% | 1034 | 0 |
+
+### Finalists (selection sample curves, n=100/epoch)
+
+| Finalist | Seed | Epoch 1 / 2 / 3 val EX |
+|---|---:|---|
+| BitNet r32/all lr1e-4 | 42 | 41 / — / 52 (epoch-2 eval lost to a runtime stop) |
+| BitNet r32/all lr1e-4 | 123 | 47 / 51 / 48 |
+| BitNet r32/all lr1e-4 | 456 | 48 / 51 / 57 |
+| Qwen2.5-3B NF4 r4/attn lr2e-4 | 42 | 69 / 81 / 79 |
+| Qwen2.5-3B NF4 r4/attn lr2e-4 | 123 | 76 / 81 / 82 |
+| Qwen2.5-3B NF4 r4/attn lr2e-4 | 456 | 75 / 82 / 79 |
+
+Qwen LoRA is substantially stronger on the selection sample. Reported numbers
+come only from full Spider dev (n=1034) with three seeds and paired tests.
+
+### Stage E full-dev results completed so far (n=1034)
+
+| Finalist | Best-epoch checkpoint | EX | EM | Timeouts / missing DB |
+|---|---|---:|---:|---:|
+| BitNet r32/all seed 42 | `checkpoint_epoch3` | **35.49%** (367) | 22.82% (236) | 0 / 0 |
+| BitNet r32/all seed 123 | `checkpoint_epoch2` | **35.11%** (363) | 22.73% (235) | 0 / 0 |
+
+BitNet seed456 and all three Qwen full-dev evals remain to be run (Stage E
+paused at the user's request on 2026-12-21 00:45; restart via supervisor/B2).
+Qwen full-dev finalist numbers and the paired significance tests are pending.
+
+### Adapter–kernel gap (r4 analytic; B2-finalist r32 repeat pending)
+
+Across 210 adapted projection matrices (γ = 2.1729, scaling α/r = 2.0):
+round-to-zero fraction **1.0000**, **210/210 layers collapse** under ternary
+re-quantization, margin max|ΔW|/(γ/2) **0.0065–0.0630**, mean ‖ΔW‖ 10.26.
+A naive merge into ternary weights returns the unadapted base. A1–A4 escape
+paths are implemented (`src/escape_paths.py`, `phase2_runner --stage escape`)
+and will be measured on a seed-42 300-example dev subset in Phase-2.
+
+**A3 runtime LoRA feasibility verified**: PEFT→GGUF conversion of the r32
+adapter works after a one-line converter compatibility patch
+(`tools/patch_qvac_lora_bitnet.py`; skip ternary-quantizing LoRA tensors),
+producing an 86.5 MB adapter GGUF that `llama-cli --lora` loads on the TQ2_0
+base. Full A3 300-example eval + benchmark pending Phase-2.
 
 ## Repository layout
 
 ```
 ├── src/               # v2 experiment pipeline (Colab L4, parameterized CLI)
-│   ├── config.py            # defaults, sweep grids, seeds
-│   ├── prepare_spider.py    # Spider splits & schema extraction
-│   ├── train_bitnet.py      # BitNet LoRA training (loss curves archived)
-│   ├── train_qwen.py        # Qwen2.5 4-bit matched baseline
-│   ├── evaluate_spider.py   # EX/EM engine with SQLite timeout guard
-│   ├── benchmark_inference.py  # latency/throughput/memory harness
-│   ├── pilot.py             # pre-flight gradient-flow smoke test
-│   └── build_results.py     # aggregation & tables
-├── notebooks/         # Colab L4 driver notebooks (resumable)
-├── results/
-│   └── v1-t4/         # canonical v1 (Kaggle T4 era) results — DO NOT MODIFY
-│       └── legacy/   # superseded/duplicate historical artifacts
-├── docs/
-│   ├── paper-icincds2026.md # the accepted v1 paper
-│   ├── drafts/        # earlier drafts
-│   ├── specs/         # design specs (v2 spec lives here)
-│   └── findings.md, problems.md, ... # v1 analysis logs
-├── archive/           # preserved history (legacy code, Kaggle docs, old plans)
-└── data/              # gitignored — Spider & processed data
+├── notebooks/         # resumable Colab drivers (B1 runner, B2 pipeline, Phase-2/3)
+├── tools/             # runtime setup, supervisor, tables, stop-weight ingest,
+│                      #   converter patch, all-seed stats
+├── docs/              # paper draft, findings log (E1–E92), specs, tables
+├── tests/             # 348 unit tests (CPU, no GPU/network)
+├── results/           # local results/artifacts (gitignored; not pushed)
+└── archive/           # preserved v1 history
 ```
+
+## How to resume the study
+
+```bash
+# local: start the unattended supervisor (L4 only; allocates, provisions,
+# restores artifacts+weights, resumes B2 where it stopped)
+.venv\Scripts\python.exe tools\supervisor.py --retry 180 --poll 600 --accelerators L4
+
+# after B2 completes, on the runtime (idle GPU):
+python -u notebooks/phase2_runner.py --stage all   # engines + gap + A1-A4 escape
+python -u notebooks/phase3_runner.py --stage all   # multi-task transfer
+python tools/make_paper_tables.py --results_dir results/v2 --out_dir docs/tables
+```
+
+Checkpoint/artifact safety: stop bundles are downloaded and hash-verified;
+`tools/ingest_stop_weights.py` merges a verified `all_weights.tgz` into the
+local `_weights` mirror before the next resume. Do not open the managed runtime
+in a browser (it strips the CLI session name).
 
 ## v1 key results (T4 era, 100-example eval)
 
