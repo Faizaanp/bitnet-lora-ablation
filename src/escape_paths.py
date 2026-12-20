@@ -336,12 +336,21 @@ def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
                "--temp", "0", "--seed", "42"]
         if lora_path:
             cmd += ["--lora", str(lora_path)]
-        t0 = time.perf_counter()
-        proc = subprocess.run(cmd, capture_output=True, timeout=600)
-        wall_s = time.perf_counter() - t0
+        try:
+            t0 = time.perf_counter()
+            proc = subprocess.run(cmd, capture_output=True, timeout=600)
+            wall_s = time.perf_counter() - t0
+            out = (proc.stdout or b"").decode("utf-8", "replace")
+            rc = proc.returncode
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            wall_s = 600.0
+            out = ""
+            rc = -9
+            timed_out = True
         wall_total += wall_s
-        out = (proc.stdout or b"").decode("utf-8", "replace")
-        generated = parse_llamacpp_generation(out, ex["prompt"])
+        generated = "" if timed_out or rc != 0 else parse_llamacpp_generation(
+            out, ex["prompt"])
         pred_sql = extract_sql(generated)
         db_id = ex.get("db_id", "")
         db_path = ex.get("db_path", "")
@@ -361,6 +370,7 @@ def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
             "pred_sql": pred_sql, "generated_raw": generated,
             "execution_match": is_ex, "ex_timeout": is_timeout,
             "exact_match": is_em, "wall_s": round(wall_s, 3),
+            "gen_timeout": timed_out, "gen_returncode": rc,
         })
         if (i + 1) % 10 == 0:
             print(f"  A3 {i + 1}/{len(examples)} EX={ex_correct} "
@@ -376,6 +386,9 @@ def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
         "exact_match": round(em_correct / n * 100, 2) if n else 0.0,
         "ex_correct": ex_correct, "em_correct": em_correct,
         "ex_timeouts": timeouts, "db_missing": db_missing,
+        "gen_timeouts": sum(1 for r in results if r.get("gen_timeout")),
+        "gen_errors": sum(1 for r in results
+                          if r.get("gen_returncode") not in (0, -9)),
         "eval_time_sec": round(wall_total, 1),
         "e2e_ms_per_example": round(wall_total / n * 1000, 1) if n else None,
         "decoding": "greedy (--temp 0 --seed 42)",

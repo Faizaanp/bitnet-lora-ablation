@@ -335,6 +335,7 @@ def run_llamacpp_path(binary: str, gguf_path: str, prompt: str,
         str(binary), "-m", str(gguf_path), "-p", str(prompt),
         "-n", str(int(n_predict)),
         "-c", str(int(ctx)), "--flash-attn", "on", "-t", "2",
+        "--temp", "0", "--seed", "42",
     ]
     if lora_path:
         cmd += ["--lora", str(lora_path)]
@@ -606,9 +607,11 @@ def main(argv=None):
         # the artifact instead of letting a reader assume fine-tuned timing.
         note=(
             (f"TQ2_0 base + runtime LoRA GGUF ({os.path.basename(args.lora)}); "
-             "A3 escape path"
+             "A3 escape path; greedy (--temp 0 --seed 42); fixed-length "
+             "generation without stop strings"
              if args.path == "llamacpp" and args.lora else
-             "base TQ2_0 GGUF, no LoRA merged; timing only"
+             "base TQ2_0 GGUF, no LoRA merged; timing only; greedy; "
+             "fixed-length generation without stop strings"
              if args.path == "llamacpp" else None)),
         energy=energy,
     )

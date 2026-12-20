@@ -10,7 +10,7 @@
 > Prior work: `docs/paper-icincds2026.md` (accepted, ICINCDS 2026). This v2
 > addresses the five ISCMI 2026 review concerns and adds four new contributions.
 > Design: `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`.
-> Engineering log: `docs/findings-v2.md` (E1–E79).
+> Engineering log: `docs/findings-v2.md` (E1–E92).
 
 ---
 
@@ -173,7 +173,8 @@ construction) rather than on question text, which can repeat.
 Each evaluated row records the checkpoint it loaded, and a row whose
 best-epoch adapter is unavailable is reported with that provenance instead of
 being labelled with an epoch it does not represent (see Limitation 6).
-Execution of this stage is pending.
+Execution of Stage D is complete; Stage E (full-dev) is running and Stage F
+follows.
 
 ### 3.6 Engine matrix and energy (PENDING execution)
 
@@ -449,6 +450,6 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
 Code, protocol and tests are in this repository. `tools/setup_runtime.sh`
 provisions a fresh runtime idempotently; `tools/supervisor.py` runs the study
 unattended and survives runtime reclamation by mirroring checkpoints locally
-and restoring them before `--resume`. Test suite: 307 tests covering masking
+and restoring them before `--resume`. Test suite: 343 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
 parsers and the ablation→finalist handoff policy.

@@ -325,3 +325,22 @@ def test_run_llamacpp_path_appends_lora_flag(monkeypatch):
                          lora_path="/tmp/r32_lora.gguf")
     cmd = captured["cmd"]
     assert cmd[cmd.index("--lora") + 1] == "/tmp/r32_lora.gguf"
+
+
+def test_run_llamacpp_path_is_greedy(monkeypatch):
+    captured = {}
+
+    class _Proc:
+        returncode = 0
+        stdout = "ok\n[ Prompt: 27.4 t/s | Generation: 12.4 t/s ]\n"
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        captured["cmd"] = cmd
+        return _Proc()
+
+    monkeypatch.setattr(be.subprocess, "run", fake_run)
+    be.run_llamacpp_path("llama-cli", "model.gguf", "hello", 32)
+    cmd = captured["cmd"]
+    assert cmd[cmd.index("--temp") + 1] == "0"
+    assert cmd[cmd.index("--seed") + 1] == "42"

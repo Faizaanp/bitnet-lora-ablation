@@ -401,3 +401,12 @@ class TestEscapePathsTable:
         assert "49.5%" in md and "4900.0 MB" in md
         assert "int8 adapter" in md and "49.0%" in md
         assert "300" in md and "Finalist subset EX: 50.0%" in md
+
+
+def test_engine_table_renders_cpu_peak_memory_as_na():
+    bench = {"llamacpp_bitnet": {"summary": {
+        "model_type": "bitnet", "decode_tok_s": {"mean": 3.1},
+        "peak_memory_gb": {"mean": 0.0}, "j_per_prompt": None,
+        "num_examples": 200}}}
+    md = pt.table_engine_matrix(bench)
+    assert "n/a (CPU)" in md and "0.00 GB" not in md

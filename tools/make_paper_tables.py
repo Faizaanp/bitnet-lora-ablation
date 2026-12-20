@@ -310,13 +310,16 @@ def table_engine_matrix(benchmarks):
     rows = []
     for path, data in sorted(benchmarks.items()):
         s = (data or {}).get("summary", {})
+        mem = (s.get("peak_memory_gb") or {}).get("mean")
+        mem_s = ("n/a (CPU)" if (str(path).startswith("llamacpp") or mem == 0)
+                 else _fmt(mem, 2, " GB"))
         rows.append([
             path,
             s.get("model_type", PENDING),
             _fmt((s.get("decode_tok_s") or {}).get("mean"), 1),
             _fmt((s.get("prefill_tok_s") or {}).get("mean"), 1),
             _fmt((s.get("first_token_latency_ms") or {}).get("mean"), 0, " ms"),
-            _fmt((s.get("peak_memory_gb") or {}).get("mean"), 2, " GB"),
+            mem_s,
             # Contribution E: null (not "0") when the path was not sampled.
             _fmt(s.get("j_per_prompt"), 2, " J"),
             _fmt(s.get("tokens_per_joule"), 3),
@@ -416,7 +419,8 @@ def _escape_row(key, d, finalist_ex):
         bytes_s = _fmt(d.get("lora_bytes"), 0, " B")
         ms = _fmt(d.get("e2e_ms_per_example"), 1, " ms")
         mem = PENDING
-        note = "runtime adapter on optimized ternary base"
+        note = ("runtime adapter on optimized ternary base; e2e includes "
+                "per-example process start/model load; see Table 6 decode tok/s")
     else:  # A4
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy")
@@ -432,7 +436,8 @@ def _escape_row(key, d, finalist_ex):
         tot = s.get("total_examples")
         ms = _fmt(t / tot * 1000 if t and tot else None, 1, " ms")
         mem = _fmt(s.get("peak_gpu_mem_gb"), 2, " GB")
-        note = f"relative adapter error {_fmt(d.get('relative_error'), 4)}"
+        note = (f"relative adapter error {_fmt(d.get('relative_error'), 4)}; "
+                "bytes = theoretical packed size (fake-quant eval)")
     delta = (ex - finalist_ex) if (isinstance(ex, (int, float))
                                    and isinstance(finalist_ex, (int, float))) else None
     return [key, fmt, _fmt(ex, 1, "%"), _fmt(delta, 1, " pp"), bytes_s, ms,
@@ -570,8 +575,14 @@ def build_all(results_dir):
                                 "TQ2_0 path; the benchmark artifact times the "
                                 "base GGUF without an adapter (timing only) "
                                 "unless an A3 runtime-LoRA artifact is present. "
-                                "NVML energy is sampled only for GPU/HF paths; "
-                                "CPU energy is recorded as not sampled._"),
+                                "llama.cpp rows use greedy decoding (`--temp 0 "
+                                "--seed 42`) and fixed-length generation without "
+                                "SQL stop strings, so their e2e latency is not "
+                                "task latency; CPU peak memory is not measured "
+                                "(n/a). NVML energy is sampled only for GPU/HF "
+                                "paths and includes warmup prompts (and compile "
+                                "warmup for torch.compile); CPU energy is "
+                                "recorded as not sampled._"),
         "table7_adapter_gap.md": ("## Table 7 - Adapter-kernel gap\n\n"
                                   + table_adapter_gap(gap)),
         "table8_zero_shot.md": ("## Table 8 - Zero-shot baselines (full Spider dev)\n\n"
