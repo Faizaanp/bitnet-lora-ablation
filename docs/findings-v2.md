@@ -1107,3 +1107,28 @@ base (20.6% EX) = +14.9 pp. ETA revised: 2 remaining BitNet full-dev evals
 (~3.75 h each) then 3 Qwen (~0.8-1 h each) -> Stage E completes ~07:00 Dec 21,
 Stage F immediately after (~07:10-07:30). Summary copied to
 results/v2/b2/bitnet_r32_all_lr1e4/.
+
+
+### 8.33 Stop during Stage E after 2/6 full-dev evals (2026-12-21 01:05)
+
+Stopped at the user's request. Local supervisor + watchers killed first; remote
+b2_pipeline/evaluate_spider/train_* stopped (0 left). Stage E state at stop:
+2/6 complete - bitnet_r32_all_lr1e4 (seed42, checkpoint_epoch3): EX 35.49
+(367/1034), EM 22.82 (236/1034), timeouts 0, db_missing 0, eval_time 13495.9s;
+bitnet_best_all_r32_1e-4_seed123 (seed123, checkpoint_epoch2): EX 35.11
+(363/1034), EM 22.73 (235/1034), timeouts 0, db_missing 0, eval_time 12524.5s.
+Remaining: BitNet seed456 + Qwen seeds 42/123/456 full-dev evals, then Stage F;
+Phase-2/3 not run. Summaries + per-example results copied to results/v2/b2/.
+
+First stop-script attempt died mid-tar (weights tar stalled at 3.7GB; a stale
+gzip kept writing after the relaunch truncated the file). Recovered by killing
+the stuck gzip PIDs and re-bundling cleanly to /tmp/all_weights_clean.tgz and
+/tmp/artifacts_clean.tgz; downloaded to results/v2/_download/20261221/ and
+verified sha256 on both ends:
+  all_weights.tgz  3,714,814,955 bytes  sha256 d3fd3e8ca5a050fcc6fdfc58a5bed888220f1e250e01008c1c6c48834b30fe3b
+  artifacts_d.tgz        274,303 bytes  sha256 e393c4bae1c8562fb412699a5b4e6a90218a29fc0a3e2daf60fff1dd4c478e4c
+Ingested into local _weights (14 runs, 491 entries). Session terminated:
+0 sessions, 0.00 CU/h, balance 377.86 CU. Repo: results/ now gitignored and
+untracked; history rewritten to drop old large results blobs (new main
+b8a504d, pushed to origin) with results summary in README; local results
+files (42,959) remain on disk.

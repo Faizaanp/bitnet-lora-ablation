@@ -20,7 +20,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
   `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`; running
   log: `docs/findings-v2.md`.
 
-## v2 results so far (as of 2026-12-21 00:45)
+## v2 results so far (as of 2026-12-21 01:05)
 
 > Results artifacts are kept locally under `results/v2/` (gitignored) and
 > summarized here. Paper tables are generated into `docs/tables/`.
@@ -87,7 +87,7 @@ come only from full Spider dev (n=1034) with three seeds and paired tests.
 | BitNet r32/all seed 123 | `checkpoint_epoch2` | **35.11%** (363) | 22.73% (235) | 0 / 0 |
 
 BitNet seed456 and all three Qwen full-dev evals remain to be run (Stage E
-paused at the user's request on 2026-12-21 00:45; restart via supervisor/B2).
+paused at the user's request on 2026-12-21 01:05; restart via supervisor/B2).
 Qwen full-dev finalist numbers and the paired significance tests are pending.
 
 ### Adapter–kernel gap (r4 analytic; B2-finalist r32 repeat pending)
