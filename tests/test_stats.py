@@ -105,3 +105,39 @@ def test_duplicate_questions_without_idx_still_refused(tmp_path):
         assert "not unique" in str(exc)
     else:
         raise AssertionError("duplicate text keys without idx must be refused")
+
+
+def test_paired_bootstrap_ci_contains_delta_and_orders():
+    a = [1] * 30 + [0] * 10
+    b = [0] * 30 + [1] * 10
+    r = paired_bootstrap(a, b, n_resamples=2000, seed=42)
+    assert r["ci_low"] <= r["delta"] <= r["ci_high"]
+    assert r["ci_level"] == 0.95
+    assert r["ci_low"] > 0.2
+
+
+def test_hierarchical_all_seed_bootstrap_uses_seed_variance():
+    from stats import hierarchical_paired_bootstrap
+    a = [1] * 30 + [0] * 10
+    b = [0] * 30 + [1] * 10
+    r = hierarchical_paired_bootstrap([(a, b), (a, b), (a, b)],
+                                      n_resamples=1000, seed=42)
+    assert r["n_seeds"] == 3 and r["n_examples"] == 40
+    assert abs(r["delta"] - 0.5) < 1e-9
+    assert r["p_value"] < 0.01
+    assert r["ci_low"] <= r["delta"] <= r["ci_high"]
+    assert len(r["per_seed_delta"]) == 3
+
+
+def test_all_seed_stats_reports_discordant_and_ci():
+    from stats import all_seed_stats
+    a = [1, 1, 0, 1] * 10
+    b = [0, 1, 1, 0] * 10
+    r = all_seed_stats([(a, b), (a, b)], seed_labels=[42, 123],
+                       n_resamples=500, n_permutations=500)
+    assert r["n_seeds"] == 2
+    assert r["per_seed"][0]["seed"] == 42
+    assert r["per_seed"][0]["a_only"] == 20
+    assert r["per_seed"][0]["b_only"] == 10
+    assert "ci_low" in r["per_seed"][0]["bootstrap"]
+    assert "ci_low" in r["hierarchical"]

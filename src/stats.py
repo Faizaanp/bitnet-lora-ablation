@@ -28,8 +28,10 @@ def paired_bootstrap(a, b, n_resamples=10000, seed=42, alpha=0.05):
     rng = random.Random(seed)
     count_nonpos = 0
     count_nonneg = 0
+    samples = []
     for _ in range(n_resamples):
         s = sum(diff[rng.randrange(n)] for _ in range(n)) / n
+        samples.append(s)
         if s <= 0:
             count_nonpos += 1
         if s >= 0:
@@ -37,13 +39,80 @@ def paired_bootstrap(a, b, n_resamples=10000, seed=42, alpha=0.05):
     p_le = count_nonpos / n_resamples
     p_ge = count_nonneg / n_resamples
     p = min(1.0, 2 * min(p_le, p_ge))
+    samples.sort()
+
+    def _pct(q):
+        if not samples:
+            return 0.0
+        i = min(len(samples) - 1, max(0, int(round(q * (len(samples) - 1)))))
+        return samples[i]
+
     return {
         "delta": round(delta, 6),
         "p_value": round(p, 6),
         "significant_at_0.05": p < alpha,
+        "ci_low": round(_pct(alpha / 2), 6),
+        "ci_high": round(_pct(1 - alpha / 2), 6),
+        "ci_level": round(1 - alpha, 4),
         "n_examples": n,
         "n_resamples": n_resamples,
         "method": "paired_bootstrap",
+    }
+
+
+def hierarchical_paired_bootstrap(pairs, n_resamples=10000, seed=42, alpha=0.05):
+    """All-seed paired bootstrap: resample examples, average delta over seeds.
+
+    `pairs` is a list of (a_vec, b_vec) seed-matched pairs over the same
+    examples. Examples are resampled once per replicate (shared across seeds)
+    and the mean of per-seed deltas is recorded; the CI is the percentile
+    interval of that distribution and the two-sided p is the fraction of
+    resamples crossing zero. This uses seed variance instead of discarding it
+    by testing only one seed pair.
+    """
+    if not pairs:
+        raise ValueError("pairs must be non-empty")
+    n = len(pairs[0][0])
+    for a, b in pairs:
+        _check_paired(a, b)
+        if len(a) != n:
+            raise ValueError("all seed pairs must share the same example count")
+    diffs = [[x - y for x, y in zip(a, b)] for a, b in pairs]
+    k = len(diffs)
+    per_seed_delta = [sum(d) / n for d in diffs]
+    delta = sum(per_seed_delta) / k
+    rng = random.Random(seed)
+    samples = []
+    count_nonpos = 0
+    count_nonneg = 0
+    for _ in range(n_resamples):
+        idxs = [rng.randrange(n) for _ in range(n)]
+        s = sum(sum(d[i] for i in idxs) / n for d in diffs) / k
+        samples.append(s)
+        if s <= 0:
+            count_nonpos += 1
+        if s >= 0:
+            count_nonneg += 1
+    p = min(1.0, 2 * min(count_nonpos / n_resamples,
+                         count_nonneg / n_resamples))
+    samples.sort()
+
+    def _pct(q):
+        i = min(len(samples) - 1, max(0, int(round(q * (len(samples) - 1)))))
+        return samples[i]
+
+    return {
+        "delta": round(delta, 6),
+        "p_value": round(p, 6),
+        "significant_at_0.05": p < alpha,
+        "ci_low": round(_pct(alpha / 2), 6),
+        "ci_high": round(_pct(1 - alpha / 2), 6),
+        "ci_level": round(1 - alpha, 4),
+        "n_examples": n,
+        "n_seeds": k,
+        "per_seed_delta": [round(x, 6) for x in per_seed_delta],
+        "n_resamples": n_resamples,
+        "method": "hierarchical_paired_bootstrap",
     }
 
 
@@ -69,6 +138,35 @@ def approximate_randomization(a, b, n_permutations=10000, seed=42, alpha=0.05):
         "n_examples": n,
         "n_permutations": n_permutations,
         "method": "approximate_randomization",
+    }
+
+
+def all_seed_stats(pairs, seed_labels=None, n_resamples=10000, seed=42,
+                   n_permutations=10000):
+    """Per-seed paired tests + all-seed hierarchical bootstrap.
+
+    Reports discordant-pair counts (A-only / B-only) alongside p-values and
+    CIs so a reader can see whether a gap is broad or driven by a few rows.
+    """
+    per_seed = []
+    for i, (a, b) in enumerate(pairs):
+        pb = paired_bootstrap(a, b, n_resamples=n_resamples, seed=seed)
+        ar = approximate_randomization(a, b, n_permutations=n_permutations,
+                                       seed=seed)
+        per_seed.append({
+            "seed": seed_labels[i] if seed_labels else i,
+            "bootstrap": pb,
+            "randomization": ar,
+            "a_only": sum(1 for x, y in zip(a, b) if x == 1 and y == 0),
+            "b_only": sum(1 for x, y in zip(a, b) if x == 0 and y == 1),
+        })
+    hier = hierarchical_paired_bootstrap(pairs, n_resamples=n_resamples,
+                                         seed=seed)
+    return {
+        "n_seeds": len(pairs),
+        "per_seed": per_seed,
+        "hierarchical": hier,
+        "method": "all_seed_stats",
     }
 
 
