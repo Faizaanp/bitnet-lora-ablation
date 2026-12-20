@@ -195,7 +195,10 @@ measure EX and latency for: (A1) naive merge + ternary re-quantization; (A2)
 dequantize → merge → recast to BF16; (A3) runtime LoRA on a TQ2_0 base
 (feasibility-gated: reported only if adapter→GGUF conversion and
 `llama-cli --lora` are verified on the build; otherwise the spec fallback
-records A3 as unavailable and covers A2+A4); (A4) adapter quantization to
+records A3 as unavailable and covers A2+A4). On this build A3 requires a
+one-line compatibility patch to the converter (`BitNet.modify_tensors` must
+not ternary-quantize LoRA tensors) and greedy decoding (`--temp 0 --seed 42`);
+both are recorded in the artifact and findings log. (A4) adapter quantization to
 int8/int4. All escape paths are compared on the same seed-42 300-example
 Spider dev subset (`escape_paths.json`, manifest + SHA-256); A1 is exact by
 construction (the re-quantized merged weights equal the unadapted base
@@ -346,7 +349,8 @@ deployment framing is deliberately outcome-neutral: Qwen's accuracy advantage
 audit, and the adapter-kernel gap (Section 4.3) is independent of which model
 wins on EX. On this runtime the llama.cpp TQ2_0 benchmark currently times the
 **base** GGUF without an adapter (timing only); A3 runtime LoRA is reported
-only if adapter->GGUF conversion is verified, otherwise A3 is marked
+only if adapter->GGUF conversion is verified (the converter compatibility
+patch is documented in findings E92), otherwise A3 is marked
 unavailable and the deployment limitation is stated in Section 5.
 
 Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
