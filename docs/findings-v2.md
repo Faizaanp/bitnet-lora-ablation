@@ -1029,3 +1029,22 @@ Still to do when GPU is idle: A3 feasibility probe (convert_lora_to_gguf.py
 --outfile + llama-cli --lora), push updated files to runtime, run
 phase2_runner --stage escape, then fill §4.3/§4.5/Abstract and regenerate
 tables. New files are not yet on the runtime until pushed.
+
+
+### 8.29 Resume 2026-12-20 afternoon (13:47-14:36)
+
+L4 allocated 13:47:12 after one capacity wait; provisioned 13:49; JSON
+artifacts restored 13:50 (300 files); restore_weights restored ALL 14 runs
+13:54-14:18 (E90 fix: local _weights complete, incl.
+qwen_4bit_seed456/checkpoint-800 and epoch1); B1 relaunched 14:19:04; B2
+launched 14:31:54; verified "Resuming from:
+/content/runs/qwen_4bit_seed456/checkpoint-800" (818/2100 at 14:35, epoch1
+75.0 preserved). Stage D finalist 5/5 resumes epochs 2-3; ETA metrics
+~16:30, then Stage E (6 full-dev evals) and Stage F automatically.
+
+Pushed updated Phase-2 code to /content/bitnet_v2 and verified sha256 on
+both ends: src/escape_paths.py, src/evaluate_spider.py,
+notebooks/phase2_runner.py, tools/make_paper_tables.py (E91 tooling now on
+runtime). Started tools/provision_llamacpp.sh niced detached (pid 13815)
+during training to rebuild llama.cpp + TQ2_0 GGUF (wiped by stop) for
+Phase-2/A3 feasibility; test count 340.
