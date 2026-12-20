@@ -1095,3 +1095,15 @@ seed42 [69,81,79], seed123 [76,81,82], seed456 [75,82,79]; BitNet seed42
 finalists are complete; B2 proceeds to Stage E full-dev evaluations
 (3 BitNet ~2.6 h each + 3 Qwen ~0.8 h each = ~10-11 GPU-h), then Stage F
 (seed_aggregate.json + stats_pair_best_qwen.json).
+
+
+### 8.32 Stage E first finalist: BitNet r32/all seed42 full-dev (2026-12-20 20:55)
+
+First full-dev result: bitnet_r32_all_lr1e4 (checkpoint_epoch3, seed 42) on
+Spider dev n=1034 -> EX 35.49% (367/1034), EM 22.82% (236/1034),
+ex_timeouts=0, db_missing=0, peak 5.17 GB, eval_time_sec 13495.9 (3.75 h;
+slower than the 2.58 h zero-shot full-dev eval). Gain over zero-shot BitNet
+base (20.6% EX) = +14.9 pp. ETA revised: 2 remaining BitNet full-dev evals
+(~3.75 h each) then 3 Qwen (~0.8-1 h each) -> Stage E completes ~07:00 Dec 21,
+Stage F immediately after (~07:10-07:30). Summary copied to
+results/v2/b2/bitnet_r32_all_lr1e4/.
