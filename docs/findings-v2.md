@@ -998,3 +998,34 @@ ingest done) -> B2 skips A/C, skips seed123/456/qwen42/qwen123, resumes
 qwen_4bit_seed456 from checkpoint-800 (epoch 2/3 + evals; epoch1 in
 eval_history), then Stage E (6 full-dev evals), Stage F, Phase-2 (re-run
 tools/provision_llamacpp.sh), Phase-3, Tables 4-6/§4.5/Abstract.
+
+
+### 8.28 Phase-2 escape-path tooling implemented (E91, 2026-12-20 afternoon)
+
+While the L4 was reallocating, implemented the A1-A4 tooling discussed
+after the stop:
+- src/escape_paths.py: deterministic seed-42 300-example dev subset builder
+  + manifest/SHA-256; A1 exact-collapse proof (per-layer gamma=mean|W|,
+  base_s vs merge_and_requantize; changed_entries==0 => exact); subset EX
+  scorer from full-dev zero-shot per-example results; symmetric per-tensor
+  fake quantization (int8/int4) + adapter-pair recon stats with byte sizes;
+  A2 BF16 merge (PEFT merge_and_unload save); CLI subcommands subset/a1/
+  a2-merge/a4-recon.
+- src/evaluate_spider.py: new optional --eval_jsonl/--eval_split_label,
+  --base_model_dir (load merged BF16 dir for A2), --adapter_quant_bits
+  (fake-quantize LoRA A/B after load for A4); summary records all three.
+  Default paths unchanged (full-dev/selection behaviour untouched).
+- notebooks/phase2_runner.py: new `escape` stage (also part of --stage all):
+  builds subset, runs A1 proof + zero-shot subset score, A2 merge+300-eval,
+  A4 int8/int4 recon+300-eval, records A3 unavailable unless a verified
+  escape_a3_runtime_lora.json exists, writes results/escape_paths.json;
+  idempotent and adds failures to FAILED.
+- tools/make_paper_tables.py: Table 9 (deployment escape paths A1-A4 with
+  subset EX, delta vs finalist, bytes, e2e ms/ex, peak mem, TQ2_0 eligible,
+  notes) + PROVENANCE updated (n=300 subset seed 42; llama.cpp CPU no NVML).
+- Tests: tests/test_escape_paths.py (5), TestEscapeStage (3),
+  TestEscapePathsTable (2); full suite passes (see count above).
+Still to do when GPU is idle: A3 feasibility probe (convert_lora_to_gguf.py
+--outfile + llama-cli --lora), push updated files to runtime, run
+phase2_runner --stage escape, then fill §4.3/§4.5/Abstract and regenerate
+tables. New files are not yet on the runtime until pushed.

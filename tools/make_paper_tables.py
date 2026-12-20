@@ -375,12 +375,103 @@ def table_adapter_gap(gap):
     return _table(["path", "format", "EX", "decode tok/s", "peak mem"], body)
 
 
+def _escape_row(key, d, finalist_ex):
+    """One escape-path table row from a stage_escape path payload."""
+    d = d or {}
+    if key.startswith("A1"):
+        ex = ((d.get("subset_ex") or {}).get("execution_accuracy"))
+        fmt = "ternary"
+        elig = "yes (base only)"
+        n_layers = d.get("n_layers")
+        eq = d.get("layers_equal_base")
+        changed = d.get("changed_entries")
+        note = ("exact collapse: merged == base"
+                + (f" ({eq}/{n_layers} layers, {changed} changed entries)"
+                   if n_layers is not None else ""))
+        bytes_s = "base GGUF" if d.get("exact_collapse") else PENDING
+        ms = PENDING
+        mem = PENDING
+    elif key.startswith("A2"):
+        s = d.get("subset_summary") or {}
+        ex = s.get("execution_accuracy")
+        fmt = "BF16"
+        elig = "no"
+        mb = d.get("merged_bytes")
+        bytes_s = _fmt(mb / 1e6 if isinstance(mb, (int, float)) else None, 1, " MB")
+        t = s.get("eval_time_sec")
+        tot = s.get("total_examples")
+        ms = _fmt(t / tot * 1000 if t and tot else None, 1, " ms")
+        mem = _fmt(s.get("peak_gpu_mem_gb"), 2, " GB")
+        note = "adapter merged into BF16 weights"
+    elif key.startswith("A3"):
+        if d.get("available") is False:
+            return ["A3 runtime LoRA (TQ2_0 llama.cpp)", "TQ2_0+LoRA",
+                    "unavailable", PENDING, PENDING, PENDING, PENDING, "yes",
+                    str(d.get("reason", "not verified"))[:60]]
+        s = d.get("subset_summary") or {}
+        ex = (d.get("subset_ex") or {}).get("execution_accuracy",
+                                             s.get("execution_accuracy"))
+        fmt = "TQ2_0 + LoRA GGUF"
+        elig = "yes"
+        bytes_s = _fmt(d.get("lora_bytes"), 0, " B")
+        ms = _fmt(d.get("e2e_ms_per_example"), 1, " ms")
+        mem = PENDING
+        note = "runtime adapter on optimized ternary base"
+    else:  # A4
+        s = d.get("subset_summary") or {}
+        ex = s.get("execution_accuracy")
+        bits = d.get("bits")
+        if bits is None:
+            digits = "".join(ch for ch in key.rsplit("int", 1)[-1] if ch.isdigit())
+            bits = digits or "?"
+        fmt = f"int{bits} adapter"
+        elig = "via A3"
+        qb = d.get("quantized_bytes")
+        bytes_s = _fmt(qb / 1e6 if isinstance(qb, (int, float)) else None, 1, " MB")
+        t = s.get("eval_time_sec")
+        tot = s.get("total_examples")
+        ms = _fmt(t / tot * 1000 if t and tot else None, 1, " ms")
+        mem = _fmt(s.get("peak_gpu_mem_gb"), 2, " GB")
+        note = f"relative adapter error {_fmt(d.get('relative_error'), 4)}"
+    delta = (ex - finalist_ex) if (isinstance(ex, (int, float))
+                                   and isinstance(finalist_ex, (int, float))) else None
+    return [key, fmt, _fmt(ex, 1, "%"), _fmt(delta, 1, " pp"), bytes_s, ms,
+            mem, elig, note]
+
+
+def table_escape_paths(escape):
+    """Table 9: A1-A4 deployment escape paths on the n=300 seed-locked subset."""
+    header = ["path", "format", "EX (n=300)", "Δ vs finalist", "artifact bytes",
+              "e2e ms/ex", "peak mem", "TQ2_0 eligible", "notes"]
+    if not escape or not isinstance(escape, dict) or not escape.get("paths"):
+        return _table(header, [[PENDING] * len(header)])
+    paths = escape.get("paths") or {}
+    ref = (escape.get("finalist_reference") or {}).get("subset_ex") or {}
+    finalist_ex = ref.get("execution_accuracy")
+    order = ["A1_naive_ternary_merge", "A2_dequant_merge_bf16",
+             "A3_runtime_lora_llamacpp", "A4_adapter_quant_int8",
+             "A4_adapter_quant_int4"]
+    keys = [k for k in order if k in paths] + [
+        k for k in sorted(paths) if k not in order]
+    rows = [_escape_row(k, paths[k], finalist_ex) for k in keys]
+    sub = escape.get("subset") or {}
+    cap = (f"\n\n_Subset: {sub.get('n', '?')} Spider dev examples, seed "
+           f"{sub.get('seed', '?')} (manifest sha256 "
+           f"{str(sub.get('subset_sha256', '?'))[:12]}…). Finalist subset EX: "
+           f"{_fmt(finalist_ex, 1, '%')}. A1 is exact by construction; A3 is "
+           f"reported only if adapter→GGUF conversion is verified, otherwise "
+           f"unavailable (spec §12 fallback A2+A4)._")
+    return _table(header, rows) + cap
+
+
 PROVENANCE = (
     "Provenance: sweep tables are selection evidence on the locked 100-example "
     "validation sample (single seed, n=100); finalist tables are full Spider dev "
     "(n=1034) with 3 seeds {42,123,456}; significance is a paired bootstrap over "
-    "examples with approximate randomization as a robustness check. Hardware: "
-    "1x NVIDIA L4. Difficulty strata in any accompanying table are heuristic "
+    "examples with approximate randomization as a robustness check. Escape-path "
+    "Table 9 uses a seed-42 300-example Spider dev subset. Hardware: "
+    "1x NVIDIA L4 (llama.cpp TQ2_0 is CPU-only; no NVML energy on that path). "
+    "Difficulty strata in any accompanying table are heuristic "
     "(this Spider release ships no gold labels)."
 )
 
@@ -421,6 +512,7 @@ def build_all(results_dir):
     curves = _load(os.path.join(results_dir, "b1_running_curves.json"))
     agg = _load(os.path.join(results_dir, "b2", "seed_aggregate.json"))
     pair = _load(os.path.join(results_dir, "b2", "stats_pair_best_qwen.json"))
+    escape = _load(os.path.join(results_dir, "escape_paths.json"))
     bench = {}
     for name in sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []:
         if name.startswith("benchmark_") and name.endswith(".json"):
@@ -478,6 +570,8 @@ def build_all(results_dir):
                                   + table_adapter_gap(gap)),
         "table8_zero_shot.md": ("## Table 8 - Zero-shot baselines (full Spider dev)\n\n"
                                 + table_zero_shot(results_dir)),
+        "table9_escape_paths.md": ("## Table 9 - Deployment escape paths (A1-A4, n=300 subset)\n\n"
+                                   + table_escape_paths(escape)),
         "PROVENANCE.md": PROVENANCE,
     }
 

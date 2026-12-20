@@ -176,8 +176,14 @@ def analyze_sql_components(pred_sql: str, gold_sql: str) -> dict:
 # Model Loading
 # ---------------------------------------------------------------------------
 
-def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="eager"):
-    """Load base model + LoRA adapter."""
+def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="eager",
+               base_model_dir=None, adapter_quant_bits=None):
+    """Load base model + LoRA adapter.
+
+    base_model_dir overrides the HF model id for the base weights (used by
+    escape path A2, a merged BF16 directory). adapter_quant_bits fake-quantizes
+    the LoRA A/B matrices after loading (escape path A4).
+    """
     print(f"\nLoading {model_type} model with LoRA from {checkpoint_dir}...")
 
     # T4 (Turing, compute 7.5) does NOT support bfloat16 in hardware.
@@ -188,10 +194,11 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
     print(f"  bf16 supported: {bf16_supported} → using {compute_dtype}")
 
     if model_type == "bitnet":
+        model_id = base_model_dir or cfg.BITNET_MODEL_ID
         model = AutoModelForCausalLM.from_pretrained(
-            cfg.BITNET_MODEL_ID, dtype=torch.bfloat16, device_map="auto",
+            model_id, dtype=torch.bfloat16, device_map="auto",
         )
-        tokenizer = AutoTokenizer.from_pretrained(cfg.BITNET_MODEL_ID, fix_mistral_regex=True)
+        tokenizer = AutoTokenizer.from_pretrained(model_id, fix_mistral_regex=True)
     elif model_type == "qwen_4bit":
         bnb_config = BitsAndBytesConfig(
             load_in_4bit=True, bnb_4bit_quant_type="nf4",
@@ -211,6 +218,11 @@ def load_model(checkpoint_dir: str, model_type: str, zero_shot=False, engine="ea
 
     if not zero_shot:
         model = PeftModel.from_pretrained(model, checkpoint_dir)
+        if adapter_quant_bits:
+            from escape_paths import apply_adapter_quantization
+            qstats = apply_adapter_quantization(model, int(adapter_quant_bits))
+            print(f"  [A4] adapter fake-quantized to int{adapter_quant_bits}: "
+                  f"{qstats}")
     model.eval()
     if engine == "compile" and torch.cuda.is_available():
         try:
@@ -252,7 +264,21 @@ def evaluate(args):
     model, tokenizer = load_model(
         args.checkpoint_dir, args.model_type,
         zero_shot=getattr(args, "zero_shot", False), engine=args.engine,
+        base_model_dir=getattr(args, "base_model_dir", None),
+        adapter_quant_bits=getattr(args, "adapter_quant_bits", None),
     )
+
+    # Escape-path subset evaluation (A1-A4): a fixed JSONL file overrides the
+    # split; output artifacts are labelled with eval_split_label (e.g.
+    # subset300) so they never collide with full-dev summaries.
+    if getattr(args, "eval_jsonl", None):
+        with open(args.eval_jsonl, encoding="utf-8") as f:
+            examples = [json.loads(line) for line in f if line.strip()]
+        args.eval_split = getattr(args, "eval_split_label", None) or "subset300"
+        print(f"  Escape subset: {len(examples)} examples from "
+              f"{args.eval_jsonl} (label={args.eval_split})")
+        db_map = build_db_path_map([args.spider_db_dir])
+        return _run_evaluation(args, model, tokenizer, examples, db_map)
 
     # Load eval data
     eval_path = os.path.join(args.data_dir, args.eval_split + ".jsonl")
@@ -293,6 +319,11 @@ def evaluate(args):
     # Build database path map
     db_map = build_db_path_map([args.spider_db_dir])
     print(f"  Found {len(db_map)} databases")
+    return _run_evaluation(args, model, tokenizer, examples, db_map)
+
+
+def _run_evaluation(args, model, tokenizer, examples, db_map):
+    """Generate + score `examples` with an already loaded model."""
 
     # Generate + evaluate
     results = []
@@ -471,6 +502,9 @@ def evaluate(args):
     summary.update({
         "engine": args.engine,
         "zero_shot": bool(getattr(args, "zero_shot", False)),
+        "base_model_dir": getattr(args, "base_model_dir", None),
+        "adapter_quant_bits": getattr(args, "adapter_quant_bits", None),
+        "eval_jsonl": getattr(args, "eval_jsonl", None),
         "seed": getattr(args, "seed", None),
         "run_label": args.run_label,
         "checkpoint": args.checkpoint_dir,
@@ -551,6 +585,17 @@ def main():
                         help="recorded into summary for multi-seed bookkeeping")
     parser.add_argument("--run_label", default="",
                         help="free-form label recorded into summary")
+    parser.add_argument("--base_model_dir", default=None,
+                        help="escape path A2: load base weights from this local "
+                             "merged BF16 directory instead of the HF id")
+    parser.add_argument("--adapter_quant_bits", type=int, default=None,
+                        help="escape path A4: fake-quantize LoRA A/B to this "
+                             "bit width after loading the adapter")
+    parser.add_argument("--eval_jsonl", default=None,
+                        help="evaluate this JSONL file instead of a split "
+                             "(used for the seed-locked escape subset)")
+    parser.add_argument("--eval_split_label", default=None,
+                        help="artifact label used with --eval_jsonl")
 
     args = parser.parse_args()
 

@@ -1,0 +1,364 @@
+"""Contribution A escape-path helpers (spec §8.1/§8.2, RQ5).
+
+A1 naive ternary merge is proved exact-collapse: for every adapted layer the
+re-quantized merged weight equals the unadapted ternary weight. A2 merges the
+adapter into BF16 weights (dequantize-merge-recast), A4 fake-quantizes the
+adapter A/B matrices, and all escape-path accuracies are compared on one
+seed-locked 300-example Spider dev subset (manifest + SHA-256).
+
+Heavy ML imports (torch/transformers/peft/safetensors) are lazy so pure
+helpers can be unit-tested on a light host.
+"""
+import argparse
+import hashlib
+import json
+import os
+import random
+from pathlib import Path
+
+SUBSET_N = 300
+SUBSET_SEED = 42
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def make_dev_subset(dev_jsonl, out_jsonl, manifest_path=None,
+                    n=SUBSET_N, seed=SUBSET_SEED):
+    """Write a deterministic seed-locked subset of the dev JSONL.
+
+    Returns the manifest dict (also written to manifest_path when given).
+    Indices refer to row positions in the source dev JSONL so full-dev
+    zero-shot per-example results can be scored on the same rows.
+    """
+    with open(dev_jsonl, encoding="utf-8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    n = min(int(n), len(rows))
+    if n <= 0:
+        raise ValueError("subset size must be positive")
+    rng = random.Random(int(seed))
+    indices = sorted(rng.sample(range(len(rows)), n))
+    Path(out_jsonl).parent.mkdir(parents=True, exist_ok=True)
+    with open(out_jsonl, "w", encoding="utf-8") as f:
+        for i in indices:
+            f.write(json.dumps(rows[i]) + "\n")
+    manifest = {
+        "source": str(dev_jsonl),
+        "source_sha256": _sha256_file(dev_jsonl),
+        "n": n,
+        "seed": int(seed),
+        "indices": indices,
+        "subset_file": str(out_jsonl),
+        "subset_sha256": _sha256_file(out_jsonl),
+        "stratified": False,
+        "note": "seed-locked random draw of Spider dev for A1-A4 escape paths",
+    }
+    if manifest_path:
+        Path(manifest_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+    return manifest
+
+
+def subset_ex_from_results(results, indices):
+    """Score the subset rows from full-dev per-example results (A1)."""
+    by_idx = {int(r["idx"]): r for r in results}
+    missing = [i for i in indices if i not in by_idx]
+    if missing:
+        raise KeyError(f"results missing {len(missing)} subset idx: {missing[:5]}")
+    rows = [by_idx[int(i)] for i in indices]
+    n = len(rows)
+    ex = sum(1 for r in rows if r.get("execution_match") is True)
+    em = sum(1 for r in rows if r.get("exact_match") is True)
+    timeouts = sum(1 for r in rows if r.get("ex_timeout"))
+    return {
+        "n": n,
+        "ex_correct": ex,
+        "execution_accuracy": round(ex / n * 100, 2) if n else 0.0,
+        "em_correct": em,
+        "exact_match": round(em / n * 100, 2) if n else 0.0,
+        "ex_timeouts": timeouts,
+    }
+
+
+def subset_ex_from_results_file(results_path, indices):
+    with open(results_path, encoding="utf-8") as f:
+        return subset_ex_from_results(json.load(f), indices)
+
+
+def _model_safetensors(model_dir):
+    index = os.path.join(model_dir, "model.safetensors.index.json")
+    if os.path.isfile(index):
+        with open(index, encoding="utf-8") as f:
+            weight_map = json.load(f)["weight_map"]
+        return sorted({os.path.join(model_dir, v) for v in weight_map.values()})
+    import glob
+    return sorted(glob.glob(os.path.join(model_dir, "*.safetensors")))
+
+
+def a1_exact_collapse(adapter_dir, model_dir, max_layers=None):
+    """Prove A1 collapse: re-quantized merged weights equal unadapted weights.
+
+    For each adapted layer, load W, compute per-tensor gamma = mean(|W|),
+    delta = scaling * B @ A, and compare
+        base_s   = clamp(round(W/gamma), -1, 1)
+        merged_s = clamp(round((W + delta)/gamma), -1, 1)
+    Counting changed entries makes A1's accuracy claim exact (it equals the
+    unadapted base on the same rows) rather than an empirical approximation.
+    """
+    import torch
+    from safetensors import safe_open
+    from adapter_gap import (load_adapter_matrices, adapter_deltas,
+                             merge_and_requantize, normalise_layer_name)
+
+    cfg_path = os.path.join(adapter_dir, "adapter_config.json")
+    scaling = 1.0
+    if os.path.isfile(cfg_path):
+        cfg = json.load(open(cfg_path, encoding="utf-8"))
+        r = cfg.get("r") or cfg.get("rank")
+        a = cfg.get("lora_alpha", cfg.get("alpha"))
+        if r and a:
+            scaling = float(a) / float(r)
+
+    pairs = load_adapter_matrices(adapter_dir)
+    deltas = {normalise_layer_name(k): v
+              for k, v in adapter_deltas(pairs, scaling=scaling).items()}
+
+    files = _model_safetensors(model_dir)
+    if not files:
+        raise SystemExit(f"no safetensors under {model_dir}")
+
+    per_layer = {}
+    total_entries = 0
+    changed_total = 0
+    max_delta = 0.0
+    for path in files:
+        with safe_open(path, framework="pt") as f:
+            for name in f.keys():
+                if not name.endswith(".weight"):
+                    continue
+                layer = normalise_layer_name(name)
+                delta = deltas.get(layer)
+                if delta is None:
+                    continue
+                W = f.get_tensor(name).detach().to(torch.float32)
+                if tuple(W.shape) != tuple(delta.shape):
+                    raise ValueError(
+                        f"shape mismatch {layer}: W {tuple(W.shape)} vs "
+                        f"delta {tuple(delta.shape)}")
+                gamma = float(W.abs().mean().item())
+                if gamma <= 0:
+                    continue
+                base_s = torch.clamp(torch.round(W / gamma), -1.0, 1.0)
+                merged = merge_and_requantize(W, delta, gamma)
+                changed = int((merged != base_s.to(torch.int8)).sum().item())
+                n = int(W.numel())
+                per_layer[layer] = {
+                    "entries": n,
+                    "changed_entries": changed,
+                    "gamma": gamma,
+                    "max_abs_delta": float(delta.abs().max().item()),
+                    "all_equal": changed == 0,
+                }
+                total_entries += n
+                changed_total += changed
+                max_delta = max(max_delta, per_layer[layer]["max_abs_delta"])
+                if max_layers and len(per_layer) >= max_layers:
+                    break
+        if max_layers and len(per_layer) >= max_layers:
+            break
+
+    if not per_layer:
+        raise SystemExit("no adapter layers matched base weights")
+    layers_equal = sum(1 for v in per_layer.values() if v["all_equal"])
+    return {
+        "path": "A1_naive_ternary_merge",
+        "adapter_dir": str(adapter_dir),
+        "model_dir": str(model_dir),
+        "scaling": scaling,
+        "n_layers": len(per_layer),
+        "total_entries": total_entries,
+        "changed_entries": changed_total,
+        "layers_equal_base": layers_equal,
+        "layers_collapsing": len(per_layer) - layers_equal,
+        "max_abs_delta": max_delta,
+        "exact_collapse": changed_total == 0,
+        "per_layer": per_layer,
+        "note": ("exact: every merged ternary weight equals the unadapted "
+                 "weight; A1 accuracy equals the zero-shot base on the same rows"
+                 if changed_total == 0 else
+                 "NOT exact: some entries changed; evaluate A1 empirically"),
+    }
+
+
+def fake_quantize_symmetric(t, bits):
+    """Symmetric per-tensor fake quantization of a tensor (A4 helper)."""
+    import torch
+    bits = int(bits)
+    if bits < 2 or bits > 16:
+        raise ValueError("bits must be in [2, 16]")
+    t = torch.as_tensor(t).detach().to(torch.float32)
+    qmax = float(2 ** (bits - 1) - 1)
+    maxv = float(t.abs().max().item()) if t.numel() else 0.0
+    if maxv == 0.0:
+        return t.clone()
+    scale = maxv / qmax
+    q = torch.round(t / scale).clamp(-qmax, qmax)
+    return q * scale
+
+
+def quantize_pairs(pairs, bits):
+    """Fake-quantize every (A, B) adapter pair; returns (new_pairs, stats)."""
+    import torch
+    new_pairs = {}
+    err_sq = 0.0
+    ref_sq = 0.0
+    max_abs = 0.0
+    n_tensors = 0
+    orig_bytes = 0
+    numel_total = 0
+    for layer, (A, B) in pairs.items():
+        qA = fake_quantize_symmetric(A, bits)
+        qB = fake_quantize_symmetric(B, bits)
+        new_pairs[layer] = (qA, qB)
+        for orig, q in ((A, qA), (B, qB)):
+            o = torch.as_tensor(orig).detach().float()
+            err_sq += float(((o - q) ** 2).sum().item())
+            ref_sq += float((o ** 2).sum().item())
+            max_abs = max(max_abs, float((o - q).abs().max().item()))
+            orig_bytes += int(torch.as_tensor(orig).numel()
+                              * torch.as_tensor(orig).element_size())
+            numel_total += int(torch.as_tensor(orig).numel())
+            n_tensors += 1
+    stats = {
+        "bits": int(bits),
+        "n_tensors": n_tensors,
+        "max_abs_error": max_abs,
+        "relative_error": (err_sq ** 0.5) / (ref_sq ** 0.5) if ref_sq else 0.0,
+        "original_bytes": orig_bytes,
+        "quantized_bytes": (numel_total * int(bits) + 7) // 8,
+    }
+    return new_pairs, stats
+
+
+def apply_adapter_quantization(model, bits):
+    """In-place fake quantization of LoRA A/B parameters on a loaded model."""
+    import torch
+    from adapter_gap import load_adapter_matrices  # noqa: F401 (keeps lazy)
+    n = 0
+    max_abs = 0.0
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            if "lora_A" not in name and "lora_B" not in name:
+                continue
+            orig = param.detach().float()
+            q = fake_quantize_symmetric(orig, bits)
+            max_abs = max(max_abs, float((orig - q).abs().max().item()))
+            param.copy_(q.to(param.dtype))
+            n += 1
+    return {"bits": int(bits), "n_tensors": n, "max_abs_error": max_abs}
+
+
+def merge_bf16_adapter(adapter_dir, base_model_id, out_dir):
+    """A2: dequantize-merge-recast — merge LoRA into BF16 base and save."""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from peft import PeftModel
+
+    model = AutoModelForCausalLM.from_pretrained(
+        base_model_id, dtype=torch.bfloat16, device_map="auto")
+    tokenizer = AutoTokenizer.from_pretrained(base_model_id,
+                                               fix_mistral_regex=True)
+    model = PeftModel.from_pretrained(model, adapter_dir)
+    merged = model.merge_and_unload()
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    merged.save_pretrained(out_dir, safe_serialization=True)
+    tokenizer.save_pretrained(out_dir)
+    bytes_ = sum(f.stat().st_size for f in Path(out_dir).rglob("*")
+                 if f.is_file())
+    return {"path": "A2_dequant_merge_bf16", "adapter_dir": str(adapter_dir),
+            "base_model_id": str(base_model_id), "merged_dir": str(out_dir),
+            "merged_bytes": bytes_,
+            "note": "BF16 merged weights; ternary/TQ2_0 eligibility lost"}
+
+
+def _cmd_subset(a):
+    m = make_dev_subset(a.dev_jsonl, a.out, a.manifest, a.n, a.seed)
+    print(json.dumps({k: v for k, v in m.items() if k != "indices"}, indent=2))
+    return 0
+
+
+def _cmd_a1(a):
+    payload = a1_exact_collapse(a.adapter_dir, a.model_dir, a.max_layers)
+    Path(os.path.dirname(os.path.abspath(a.out))).mkdir(parents=True,
+                                                       exist_ok=True)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    print(json.dumps({k: v for k, v in payload.items() if k != "per_layer"},
+                     indent=2))
+    return 0
+
+
+def _cmd_a2(a):
+    payload = merge_bf16_adapter(a.adapter_dir, a.base_model_id, a.out_dir)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+def _cmd_a4(a):
+    from adapter_gap import load_adapter_matrices
+    pairs = load_adapter_matrices(a.adapter_dir)
+    _, stats = quantize_pairs(pairs, a.bits)
+    stats["path"] = f"A4_adapter_quant_int{a.bits}"
+    stats["adapter_dir"] = str(a.adapter_dir)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(stats, f, indent=2)
+    print(json.dumps(stats, indent=2))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("subset")
+    p.add_argument("--dev-jsonl", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--manifest", default=None)
+    p.add_argument("--n", type=int, default=SUBSET_N)
+    p.add_argument("--seed", type=int, default=SUBSET_SEED)
+    p.set_defaults(func=_cmd_subset)
+
+    p = sub.add_parser("a1")
+    p.add_argument("--adapter-dir", required=True)
+    p.add_argument("--model-dir", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--max-layers", type=int, default=None)
+    p.set_defaults(func=_cmd_a1)
+
+    p = sub.add_parser("a2-merge")
+    p.add_argument("--adapter-dir", required=True)
+    p.add_argument("--base-model-id", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=_cmd_a2)
+
+    p = sub.add_parser("a4-recon")
+    p.add_argument("--adapter-dir", required=True)
+    p.add_argument("--bits", type=int, default=8)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=_cmd_a4)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

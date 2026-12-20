@@ -176,7 +176,8 @@ class TestBuildAll:
             "table1_rank.md", "table2_modules.md", "table3_lr.md",
             "table4_finalists.md", "table5_significance.md",
             "table6_engines.md", "table7_adapter_gap.md",
-            "table8_zero_shot.md", "PROVENANCE.md"}
+            "table8_zero_shot.md", "table9_escape_paths.md",
+            "PROVENANCE.md"}
         for name, content in tables.items():
             if name != "PROVENANCE.md":
                 assert content.strip(), name
@@ -359,3 +360,44 @@ def test_zero_shot_table_renders_summaries(tmp_path):
 def test_zero_shot_table_pending_when_absent(tmp_path):
     md = pt.table_zero_shot(str(tmp_path))
     assert md.count(pt.PENDING) == 6
+
+
+class TestEscapePathsTable:
+    def test_pending_when_absent(self):
+        md = pt.table_escape_paths(None)
+        assert pt.PENDING in md and "TQ2_0 eligible" in md
+
+    def test_renders_paths_and_unavailable_a3(self):
+        escape = {
+            "subset": {"n": 300, "seed": 42, "subset_sha256": "a" * 64},
+            "finalist_reference": {"run": "bitnet_r32_all_lr1e4",
+                                   "subset_ex": {"execution_accuracy": 50.0}},
+            "paths": {
+                "A1_naive_ternary_merge": {
+                    "n_layers": 210, "layers_equal_base": 210,
+                    "changed_entries": 0, "exact_collapse": True,
+                    "subset_ex": {"execution_accuracy": 20.0}},
+                "A2_dequant_merge_bf16": {
+                    "merged_bytes": 4_900_000_000,
+                    "subset_summary": {"execution_accuracy": 49.5,
+                                       "eval_time_sec": 1800,
+                                       "total_examples": 300,
+                                       "peak_gpu_mem_gb": 5.1}},
+                "A3_runtime_lora_llamacpp": {
+                    "available": False, "reason": "conversion failed"},
+                "A4_adapter_quant_int8": {
+                    "bits": 8, "relative_error": 0.001,
+                    "quantized_bytes": 165_000_000,
+                    "subset_summary": {"execution_accuracy": 49.0,
+                                       "eval_time_sec": 1800,
+                                       "total_examples": 300,
+                                       "peak_gpu_mem_gb": 5.0}},
+            },
+        }
+        md = pt.table_escape_paths(escape)
+        assert "A1_naive_ternary_merge" in md
+        assert "20.0%" in md and "-30.0 pp" in md
+        assert "unavailable" in md and "conversion failed" in md
+        assert "49.5%" in md and "4900.0 MB" in md
+        assert "int8 adapter" in md and "49.0%" in md
+        assert "300" in md and "Finalist subset EX: 50.0%" in md

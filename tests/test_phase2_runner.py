@@ -240,3 +240,41 @@ class TestAdapterGapGamma:
         monkeypatch.setattr(p2, "BASE_MODEL_CANDIDATES", [str(empty)])
         monkeypatch.setattr(p2, "BASE_MODEL_GLOBS", [str(tmp_path / "no" / "*")])
         assert p2.find_base_model() is None
+
+
+class TestEscapeStage:
+    def test_skips_when_escape_payload_exists(self, tmp_path, monkeypatch):
+        (tmp_path / "escape_paths.json").write_text("{}")
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        calls = []
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
+        p2.stage_escape({"bitnet_checkpoint": "/ckpt"})
+        assert calls == []
+
+    def test_missing_checkpoint_is_recorded(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p2, "RES", str(tmp_path))
+        monkeypatch.setattr(p2, "FAILED", [])
+        p2.stage_escape({"bitnet_checkpoint": None})
+        assert any("escape" in f for f in p2.FAILED)
+
+    def test_builds_subset_and_writes_payload_with_a3_unavailable(self, tmp_path, monkeypatch):
+        data = tmp_path / "data"
+        data.mkdir()
+        (data / "dev_subset_300.jsonl").write_text("{}\n")
+        res = tmp_path / "res"
+        res.mkdir()
+        calls = []
+        monkeypatch.setattr(p2, "RES", str(res))
+        monkeypatch.setattr(p2, "DATA", str(data))
+        monkeypatch.setattr(p2, "DB", str(tmp_path / "db"))
+        monkeypatch.setattr(p2, "FAILED", [])
+        monkeypatch.setattr(p2, "find_base_model", lambda: None)
+        monkeypatch.setattr(p2, "selected_bitnet_label", lambda: None)
+        monkeypatch.setattr(p2, "run", lambda cmd, timeout=None: calls.append(cmd) or 0)
+        p2.stage_escape({"bitnet_checkpoint": "/ckpt"})
+        payload = json.loads((res / "escape_paths.json").read_text())
+        assert payload["paths"]["A3_runtime_lora_llamacpp"]["available"] is False
+        assert payload["finalist_checkpoint"] == "/ckpt"
+        # A1 must not silently pass when no base model is available
+        assert any("A1" in f for f in p2.FAILED)

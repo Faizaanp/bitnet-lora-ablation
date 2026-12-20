@@ -1,0 +1,128 @@
+"""Tests for src/escape_paths.py (Contribution A escape-path helpers)."""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO / "src") not in sys.path:
+    sys.path.insert(0, str(REPO / "src"))
+
+
+def load():
+    spec = importlib.util.spec_from_file_location(
+        "escape_paths", REPO / "src" / "escape_paths.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ep = load()
+
+
+def test_make_dev_subset_is_deterministic_and_manifested(tmp_path):
+    dev = tmp_path / "spider_dev.jsonl"
+    rows = [{"q": i, "gold_sql": f"SELECT {i}"} for i in range(500)]
+    dev.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    out = tmp_path / "subset.jsonl"
+    man = tmp_path / "manifest.json"
+    m1 = ep.make_dev_subset(dev, out, man, n=50, seed=42)
+    subset = [json.loads(l) for l in out.read_text().splitlines()]
+    assert len(subset) == 50
+    assert [r["q"] for r in subset] == m1["indices"]
+    assert m1["n"] == 50 and m1["seed"] == 42 and not m1["stratified"]
+    assert len(m1["subset_sha256"]) == 64
+    assert json.loads(man.read_text())["indices"] == m1["indices"]
+    out2 = tmp_path / "subset2.jsonl"
+    m2 = ep.make_dev_subset(dev, out2, None, n=50, seed=42)
+    assert m2["subset_sha256"] == m1["subset_sha256"]
+
+
+def test_subset_ex_from_results_uses_indices(tmp_path):
+    results = [
+        {"idx": i, "execution_match": (i % 2 == 0), "exact_match": False,
+         "ex_timeout": False}
+        for i in range(10)
+    ]
+    r = ep.subset_ex_from_results(results, [0, 1, 2, 4])
+    assert r["n"] == 4 and r["ex_correct"] == 3
+    assert r["execution_accuracy"] == 75.0
+    p = tmp_path / "eval_results.json"
+    p.write_text(json.dumps(results))
+    assert ep.subset_ex_from_results_file(p, [0, 1])["ex_correct"] == 1
+    with pytest.raises(KeyError):
+        ep.subset_ex_from_results(results, [99])
+
+
+def test_fake_quantize_and_quantize_pairs():
+    torch = pytest.importorskip("torch")
+    t = torch.tensor([-1.0, 0.0, 1.0, 0.5])
+    q8 = ep.fake_quantize_symmetric(t, 8)
+    assert float((t - q8).abs().max()) < 0.02
+    q4 = ep.fake_quantize_symmetric(t, 4)
+    assert float((t - q4).abs().max()) < 0.12
+    assert torch.allclose(ep.fake_quantize_symmetric(torch.zeros(3), 8),
+                          torch.zeros(3))
+    pairs = {"layer.0": (torch.randn(4, 8), torch.randn(6, 4))}
+    new, stats = ep.quantize_pairs(pairs, 8)
+    assert stats["bits"] == 8 and stats["n_tensors"] == 2
+    assert stats["max_abs_error"] > 0 and stats["relative_error"] < 0.05
+
+
+def test_a1_exact_collapse_on_synthetic_model(tmp_path):
+    torch = pytest.importorskip("torch")
+    safetensors = pytest.importorskip("safetensors.torch")
+    from safetensors.torch import save_file
+
+    # Base weights: ternary * gamma per layer, gamma=2.0
+    W = torch.tensor([[2.0, 0.0, -2.0], [0.0, 2.0, 0.0]])
+    gamma = float(W.abs().mean())        # 1.333.. -> W/gamma not exactly ints;
+    # use ternary values matching mean |W| = gamma: choose W with mean|W|=1
+    W = torch.tensor([[1.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    save_file({"model.layers.0.self_attn.q_proj.weight": W},
+              str(model_dir / "model.safetensors"))
+    adapter_dir = tmp_path / "adapter"
+    adapter_dir.mkdir()
+    # tiny deltas < gamma/2 (gamma=1/3): all entries collapse
+    A = torch.full((2, 3), 0.01)
+    B = torch.full((2, 2), 0.01)
+    save_file({"base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": A,
+               "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": B},
+              str(adapter_dir / "adapter_model.safetensors"))
+    (adapter_dir / "adapter_config.json").write_text(json.dumps(
+        {"r": 2, "lora_alpha": 4, "target_modules": ["q_proj"]}))
+    res = ep.a1_exact_collapse(adapter_dir, model_dir)
+    assert res["n_layers"] == 1
+    assert res["exact_collapse"] is True
+    assert res["changed_entries"] == 0
+    assert res["layers_equal_base"] == 1
+    assert res["per_layer"]["model.layers.0.self_attn.q_proj"]["all_equal"]
+
+
+def test_a1_detects_surviving_delta(tmp_path):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("safetensors.torch")
+    from safetensors.torch import save_file
+
+    W = torch.tensor([[1.0, 0.0], [0.0, -1.0]])
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    save_file({"model.layers.0.self_attn.q_proj.weight": W},
+              str(model_dir / "model.safetensors"))
+    adapter_dir = tmp_path / "adapter"
+    adapter_dir.mkdir()
+    # huge delta pushes entry past gamma/2 -> must not claim exact collapse
+    A = torch.full((2, 2), 1.0)
+    B = torch.full((2, 2), 1.0)
+    save_file({"base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": A,
+               "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": B},
+              str(adapter_dir / "adapter_model.safetensors"))
+    (adapter_dir / "adapter_config.json").write_text(json.dumps(
+        {"r": 2, "lora_alpha": 2, "target_modules": ["q_proj"]}))
+    res = ep.a1_exact_collapse(adapter_dir, model_dir)
+    assert res["exact_collapse"] is False
+    assert res["changed_entries"] > 0

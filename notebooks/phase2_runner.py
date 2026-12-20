@@ -255,6 +255,168 @@ def stage_adapter_gap(p):
         FAILED.append(f"adapter_gap: rc={rc}")
 
 
+def _escape_subset_summary(path):
+    """Load an evaluate_spider subset summary if it parses."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and "execution_accuracy" in d:
+            return d
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def stage_escape(p):
+    """A1-A4 deployment escape paths on one seed-locked 300-example subset.
+
+    A1 naive ternary merge is proved exact-collapse (merged weights == base
+    ternary) and scored with the zero-shot base predictions on the same rows.
+    A2 merges the adapter into BF16 weights and evaluates that directory.
+    A4 fake-quantizes adapter A/B to int8/int4 before evaluating.
+    A3 (runtime LoRA on llama.cpp TQ2_0) is included only if a verified
+    artifact exists; otherwise it is recorded as unavailable with its reason.
+    """
+    log("\n" + "=" * 70)
+    log("  STAGE ESCAPE — A1-A4 deployment escape paths (n=300 subset)")
+    log("=" * 70)
+    out = os.path.join(RES, "escape_paths.json")
+    if os.path.isfile(out):
+        log(f"[skip] {out} exists")
+        return
+    ckpt = p.get("bitnet_checkpoint")
+    if not ckpt:
+        FAILED.append("escape: no bitnet checkpoint")
+        return
+
+    import escape_paths as esc
+
+    subset = os.path.join(DATA, "dev_subset_300.jsonl")
+    manifest_path = os.path.join(DATA, "dev_subset_300_manifest.json")
+    if not os.path.isfile(subset):
+        rc = run([sys.executable, "-u", "src/escape_paths.py", "subset",
+                  "--dev-jsonl", os.path.join(DATA, "spider_dev.jsonl"),
+                  "--out", subset, "--manifest", manifest_path])
+        if rc != 0:
+            FAILED.append(f"escape subset build rc={rc}")
+            return
+    manifest = {}
+    if os.path.isfile(manifest_path):
+        manifest = json.load(open(manifest_path, encoding="utf-8"))
+    payload = {"finalist_checkpoint": ckpt, "subset": manifest, "paths": {}}
+
+    # --- A1: naive ternary merge (exact collapse) --------------------------
+    a1_path = os.path.join(RES, "escape_a1.json")
+    if not os.path.isfile(a1_path):
+        base_dir = find_base_model()
+        if base_dir:
+            rc = run([sys.executable, "-u", "src/escape_paths.py", "a1",
+                      "--adapter-dir", ckpt, "--model-dir", base_dir,
+                      "--out", a1_path])
+            if rc != 0:
+                FAILED.append(f"escape A1 rc={rc}")
+        else:
+            FAILED.append("escape A1: no base model dir (provision BF16)")
+    if os.path.isfile(a1_path):
+        a1 = json.load(open(a1_path, encoding="utf-8"))
+        zs = os.path.join(RES, "b2", "zero_shot_bitnet",
+                          "eval_results_dev.json")
+        if os.path.isfile(zs) and manifest.get("indices"):
+            a1["subset_ex"] = esc.subset_ex_from_results_file(
+                zs, manifest["indices"])
+        else:
+            a1["subset_ex"] = None
+            FAILED.append("escape A1: zero-shot per-example results missing")
+        payload["paths"]["A1_naive_ternary_merge"] = a1
+
+    # --- A2: dequantize-merge-recast (merged BF16) -------------------------
+    a2_meta = os.path.join(RES, "escape_a2_merge.json")
+    a2_dir = "/content/merged_bf16_best"
+    a2_eval = os.path.join(RES, "escape_a2")
+    a2_sum_path = os.path.join(a2_eval, "eval_summary_subset300.json")
+    if not os.path.isfile(a2_sum_path):
+        if not os.path.isfile(a2_meta):
+            import config as cfg
+            rc = run([sys.executable, "-u", "src/escape_paths.py",
+                      "a2-merge", "--adapter-dir", ckpt,
+                      "--base-model-id", cfg.BITNET_MODEL_ID,
+                      "--out-dir", a2_dir, "--out", a2_meta])
+            if rc != 0:
+                FAILED.append(f"escape A2 merge rc={rc}")
+        if os.path.isfile(a2_meta):
+            rc = run([sys.executable, "-u", "src/evaluate_spider.py",
+                      "--checkpoint_dir", a2_dir, "--base_model_dir", a2_dir,
+                      "--model_type", "bitnet", "--zero_shot",
+                      "--data_dir", DATA, "--spider_db_dir", DB,
+                      "--output_dir", a2_eval, "--eval_jsonl", subset,
+                      "--eval_split_label", "subset300", "--seed", "42",
+                      "--run_label", "escape_a2"])
+            if rc != 0:
+                FAILED.append(f"escape A2 eval rc={rc}")
+    if os.path.isfile(a2_meta) and os.path.isfile(a2_sum_path):
+        payload["paths"]["A2_dequant_merge_bf16"] = {
+            **json.load(open(a2_meta, encoding="utf-8")),
+            "subset_summary": json.load(open(a2_sum_path, encoding="utf-8")),
+        }
+
+    # --- A4: adapter fake quantization (int8 / int4) -----------------------
+    for bits in (8, 4):
+        key = f"A4_adapter_quant_int{bits}"
+        recon = os.path.join(RES, f"escape_a4_int{bits}_recon.json")
+        evdir = os.path.join(RES, f"escape_a4_int{bits}")
+        summ = os.path.join(evdir, "eval_summary_subset300.json")
+        if not os.path.isfile(recon):
+            rc = run([sys.executable, "-u", "src/escape_paths.py",
+                      "a4-recon", "--adapter-dir", ckpt,
+                      "--bits", str(bits), "--out", recon])
+            if rc != 0:
+                FAILED.append(f"escape A4 int{bits} recon rc={rc}")
+        if not os.path.isfile(summ):
+            rc = run([sys.executable, "-u", "src/evaluate_spider.py",
+                      "--checkpoint_dir", ckpt, "--model_type", "bitnet",
+                      "--data_dir", DATA, "--spider_db_dir", DB,
+                      "--output_dir", evdir, "--eval_jsonl", subset,
+                      "--eval_split_label", "subset300",
+                      "--adapter_quant_bits", str(bits), "--seed", "42",
+                      "--run_label", key])
+            if rc != 0:
+                FAILED.append(f"escape A4 int{bits} eval rc={rc}")
+        if os.path.isfile(recon) and os.path.isfile(summ):
+            payload["paths"][key] = {
+                **json.load(open(recon, encoding="utf-8")),
+                "subset_summary": json.load(open(summ, encoding="utf-8")),
+            }
+
+    # --- A3: runtime LoRA on llama.cpp TQ2_0 (if verified artifact) --------
+    a3 = os.path.join(RES, "escape_a3_runtime_lora.json")
+    if os.path.isfile(a3):
+        payload["paths"]["A3_runtime_lora_llamacpp"] = json.load(
+            open(a3, encoding="utf-8"))
+    else:
+        payload["paths"]["A3_runtime_lora_llamacpp"] = {
+            "available": False,
+            "reason": ("adapter->GGUF conversion / llama.cpp --lora not "
+                       "verified on this build (spec §12 fallback A2+A4)"),
+        }
+
+    # --- finalist reference on the same subset (from full-dev eval) --------
+    label = selected_bitnet_label()
+    if label and manifest.get("indices"):
+        ref = os.path.join(RES, "b2", label, "eval_results_dev.json")
+        if os.path.isfile(ref):
+            payload["finalist_reference"] = {
+                "run": label,
+                "subset_ex": esc.subset_ex_from_results_file(
+                    ref, manifest["indices"]),
+            }
+
+    os.makedirs(RES, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    log(json.dumps(payload, indent=2))
+    log(f"STAGE ESCAPE: wrote {out}")
+
+
 def main():
     # Allow `colab exec` (which invokes the file with the kernel's own argv)
     # to drive stages:  --env ARGS="--stage plan"
@@ -263,7 +425,7 @@ def main():
         sys.argv = [sys.argv[0]] + shlex.split(os.environ["ARGS"])
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
-                    choices=["plan", "engines", "gap", "all"])
+                    choices=["plan", "engines", "gap", "escape", "all"])
     ap.add_argument("--force", action="store_true",
                     help="run even if training is active (numbers will be tainted)")
     args = ap.parse_args()
@@ -281,6 +443,8 @@ def main():
         stage_engines(p)
     if args.stage in ("gap", "all"):
         stage_adapter_gap(p)
+    if args.stage in ("escape", "all"):
+        stage_escape(p)
     if FAILED:
         log("\n[failed] " + "; ".join(FAILED))
         return 1
