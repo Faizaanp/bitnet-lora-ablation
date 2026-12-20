@@ -565,7 +565,13 @@ def build_all(results_dir):
         "table5_significance.md": ("## Table 5 — Paired significance tests\n\n"
                                    + table_significance(pair)),
         "table6_engines.md": ("## Table 6 — Engine matrix (same checkpoints)\n\n"
-                              + table_engine_matrix(bench)),
+                              + table_engine_matrix(bench)
+                              + "\n\n_Note: `llamacpp_bitnet` is a CPU-only "
+                                "TQ2_0 path; the benchmark artifact times the "
+                                "base GGUF without an adapter (timing only) "
+                                "unless an A3 runtime-LoRA artifact is present. "
+                                "NVML energy is sampled only for GPU/HF paths; "
+                                "CPU energy is recorded as not sampled._"),
         "table7_adapter_gap.md": ("## Table 7 - Adapter-kernel gap\n\n"
                                   + table_adapter_gap(gap)),
         "table8_zero_shot.md": ("## Table 8 - Zero-shot baselines (full Spider dev)\n\n"

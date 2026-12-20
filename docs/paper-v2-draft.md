@@ -22,9 +22,10 @@ a matched 4-bit Qwen2.5-3B baseline under identical data, decoding and
 statistics. Beyond a hyperparameter ablation (rank × target modules × learning
 rate), we contribute: (i) a quantification of the **adapter–kernel gap** — the
 degree to which continuous LoRA deltas are destroyed by ternary re-quantization,
-plus the accuracy/speed cost of each escape path; (ii) a **same-hardware engine
-matrix** (PyTorch eager, `torch.compile`, `llama.cpp` TQ2_0) with energy
-measured by NVML; and (iii) a **multi-task transfer** test of the ternary LoRA
+plus the accuracy/speed/memory cost of each escape path; (ii) a **same-hardware engine
+matrix** (PyTorch eager, `torch.compile`, `llama.cpp` TQ2_0) with GPU energy
+measured by NVML (the CPU-only llama.cpp path reports wall-clock throughput,
+not NVML energy); and (iii) a **multi-task transfer** test of the ternary LoRA
 recipe. All accuracy comparisons use the full Spider dev split (n = 1034), three
 seeds and paired significance tests. <RESULTS PENDING>
 
@@ -191,8 +192,14 @@ re-quantization is the fraction with |ΔW| < γ/2 (they cannot cross a rounding
 boundary). Because that fraction is 1.0 for any realistic adapter, the reported
 measurement is the margin max|ΔW| / (γ/2) against per-tensor γ (§4.3). We then
 measure EX and latency for: (A1) naive merge + ternary re-quantization; (A2)
-dequantize → merge → recast to BF16; (A3) runtime LoRA on a TQ2_0 base; (A4)
-adapter quantization to int8/int4/ternary.
+dequantize → merge → recast to BF16; (A3) runtime LoRA on a TQ2_0 base
+(feasibility-gated: reported only if adapter→GGUF conversion and
+`llama-cli --lora` are verified on the build; otherwise the spec fallback
+records A3 as unavailable and covers A2+A4); (A4) adapter quantization to
+int8/int4. All escape paths are compared on the same seed-42 300-example
+Spider dev subset (`escape_paths.json`, manifest + SHA-256); A1 is exact by
+construction (the re-quantized merged weights equal the unadapted base
+ternary weights, so its accuracy equals the zero-shot base on those rows).
 
 ## 4. Results
 
@@ -209,6 +216,7 @@ adapter quantization to int8/int4/ternary.
 | B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | complete (all, attn, mlp) |
 | B1 LR sweep | `results/v2/b1_running_curves.json` | 100 | 42 | complete (four LRs) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
+| Escape paths A1–A4 | `results/v2/escape_paths.json` | 300 (seed-42 subset) | 42 | PENDING (Phase-2 tooling ready, E91) |
 | Finalists, full dev | — | 1034 | {42,123,456} | PENDING (needs B2) |
 | Engine matrix, energy | — | 200 prompts | 42 | PENDING (needs Phase-2) |
 | Multi-task transfer | — | task test splits | 42 | PENDING (needs Phase-3) |
@@ -301,9 +309,14 @@ accuracy and why runtime LoRA (A3) is the only faithful deployment of the
 adapter. The round-to-zero fraction alone is uninformative here — it is 1.0 for
 any realistic adapter — so the margin is reported as the measurement.
 
-This is one adapter, one seed. Phase-2 repeats it for the B2 finalist and adds
-the A1-A4 accuracy/latency matrix, which is where the gap becomes a cost rather
-than a collapse.
+This is one adapter, one seed (r4/all). Phase-2 repeats the analytic gap for
+the B2 finalist (r32/all) and adds the A1-A4 escape-path matrix on a
+seed-locked 300-example dev subset, which is where the gap becomes a cost
+rather than a collapse. A1 is exact collapse (merged == base); A2 restores
+adaptation only by leaving the ternary format (BF16); A3 is reported only if
+adapter->GGUF conversion is verified; A4 quantifies how far the adapter can
+be compressed before accuracy degrades. PENDING until the Phase-2 artifacts
+exist.
 
 ### 4.4 Zero-shot full-dev baselines (complete)
 
@@ -322,9 +335,19 @@ the zero-shot numbers are the floor against which Tables 4-5 are read.
 ### 4.5 Not yet reported
 
 Full-dev accuracy, seed variance, paired significance, the engine matrix
-(including the llama.cpp TQ2_0 path), energy per prompt, and multi-task
-blueprint transfer all remain **PENDING**; their tables in `docs/tables/` say so
-explicitly rather than carrying placeholder numbers.
+(including the llama.cpp TQ2_0 path), energy per prompt, the A1-A4 escape-path
+matrix, and multi-task blueprint transfer all remain **PENDING**; their tables
+in `docs/tables/` say so explicitly rather than carrying placeholder numbers.
+Selection-sample curves show Qwen LoRA ahead of BitNet LoRA (Qwen 69-82 vs
+BitNet 48-57 across finalist epochs); full-dev three-seed means and paired
+tests decide whether that gap holds and are not pre-empted here. The
+deployment framing is deliberately outcome-neutral: Qwen's accuracy advantage
+(if confirmed) and BitNet's memory/engine trade-offs are both results of the
+audit, and the adapter-kernel gap (Section 4.3) is independent of which model
+wins on EX. On this runtime the llama.cpp TQ2_0 benchmark currently times the
+**base** GGUF without an adapter (timing only); A3 runtime LoRA is reported
+only if adapter->GGUF conversion is verified, otherwise A3 is marked
+unavailable and the deployment limitation is stated in Section 5.
 
 Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
 `python tools/build_zip.py` (runtime snapshot).
@@ -378,12 +401,20 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
 8. **Engine and energy coverage is partial by construction.** CPU ternary
    paths are benchmarked at a 1024-token context, which is lossless for this
    evaluation set (dev P99 prompt = 890 tokens) but not for the training split.
-   CPU energy is not measurable on the host and is reported as unavailable
-   rather than estimated.
-9. **The adapter–kernel gap protocol measures four escape paths**, not all
-   possible deployment strategies; in particular it does not evaluate a
-   ternary-native adapter merged into the ternary base, which is a different
-   research direction.
+   `llama.cpp` TQ2_0 is a CPU-only path: it reports wall-clock throughput and
+   latency, and CPU energy is not measurable on the host (recorded as
+   unavailable rather than estimated); NVML energy applies to the GPU/HF paths
+   only. The current llama.cpp benchmark artifact also times the **base** GGUF
+   without an adapter (timing only); a fine-tuned TQ2_0 row exists only if A3
+   adapter->GGUF runtime LoRA is verified, otherwise the limitation is stated
+   explicitly rather than attributing base timing to the fine-tuned model.
+9. **The adapter-kernel gap protocol measures escape paths on a 300-example
+   subset**, not all possible deployment strategies; in particular it does not
+   evaluate a ternary-native adapter merged into the ternary base, which is a
+   different research direction (ternary-aware adapters such as BitLoRA-style
+   constrained deltas are future work). A1 collapse is exact (merged weights
+   equal the base ternary weights); A2/A4 are evaluated on the same seed-locked
+   rows and A3 is feasibility-gated as noted above.
 
 **Threats to validity specific to this study:**
 
