@@ -1081,3 +1081,17 @@ bytes; smoke exit). A3 conversion probe with the B2 winner adapter
   benchmark_llamacpp_bitnet_lora.json separately from base.
 - NOTE: A3 greedy output on sample 0 looked repetitive; accuracy is an
   empirical question for the full subset run, not assumed.
+
+
+### 8.31 Stage D complete: qwen_4bit_seed456 finished; Stage E starts (2026-12-20 17:16)
+
+qwen_4bit_seed456 finished (tracked histories copied from mirror
+20261220_171422): epochs 75.0 / 82.0 / 79.0 (100 scored each, 0 timeouts;
+eval_time 396.6 / 412.9 / 406.5 s), final_train_loss 0.087016,
+training_time_sec 8818.4 (resumed segment from checkpoint-800; excludes the
+pre-stop epoch-1 prefix), adapter 7.07 MB, peak 12.11 GB. Qwen finalist curves:
+seed42 [69,81,79], seed123 [76,81,82], seed456 [75,82,79]; BitNet seed42
+[41,52,49], seed123 [47,51,48], seed456 [48,51,57]. All five Stage D
+finalists are complete; B2 proceeds to Stage E full-dev evaluations
+(3 BitNet ~2.6 h each + 3 Qwen ~0.8 h each = ~10-11 GPU-h), then Stage F
+(seed_aggregate.json + stats_pair_best_qwen.json).
