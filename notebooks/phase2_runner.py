@@ -267,6 +267,80 @@ def _escape_subset_summary(path):
     return None
 
 
+def _try_a3(p, ckpt, subset, manifest):
+    """Attempt A3 runtime LoRA on llama.cpp TQ2_0 (converter patch + eval)."""
+    meta_path = os.path.join(RES, "escape_a3_runtime_lora.json")
+    if os.path.isfile(meta_path):
+        return meta_path
+    if not (p.get("llamacpp_bitnet") and p.get("gguf")
+            and p.get("llamacpp_binary")):
+        return None
+    base_dir = find_base_model()
+    conv = "/content/qvac-fabric-llm.cpp/convert_lora_to_gguf.py"
+    if not base_dir or not os.path.isfile(conv):
+        return None
+    patch_tool = os.path.join(REPO, "tools", "patch_qvac_lora_bitnet.py")
+    rc = run([sys.executable, patch_tool, "--root",
+              "/content/qvac-fabric-llm.cpp"])
+    if rc != 0:
+        FAILED.append(f"escape A3 converter patch rc={rc}")
+        return None
+    lora_gguf = "/content/models/lora_best.gguf"
+    if not os.path.isfile(lora_gguf):
+        rc = run([sys.executable, conv, ckpt, "--base", base_dir,
+                  "--outfile", lora_gguf, "--outtype", "bf16"])
+        if rc != 0:
+            payload = {"available": False,
+                       "reason": f"convert_lora_to_gguf rc={rc}"}
+            with open(meta_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            return meta_path
+    eval_dir = os.path.join(RES, "escape_a3")
+    summ_path = os.path.join(eval_dir, "eval_summary_subset300.json")
+    if not os.path.isfile(summ_path):
+        rc = run([sys.executable, "-u", "src/escape_paths.py", "a3-eval",
+                  "--binary", p["llamacpp_binary"], "--gguf", p["gguf"],
+                  "--lora", lora_gguf, "--subset", subset,
+                  "--db-dir", DB, "--out-dir", eval_dir])
+        if rc != 0:
+            FAILED.append(f"escape A3 eval rc={rc}")
+            return None
+    bench_path = os.path.join(RES, "benchmark_llamacpp_bitnet_lora.json")
+    if not os.path.isfile(bench_path):
+        rc = run([sys.executable, "-u", "src/benchmark_engines.py",
+                  "--model_type", "bitnet", "--data_dir", DATA,
+                  "--output_dir", RES, "--path", "llamacpp",
+                  "--engine_binary", p["llamacpp_binary"],
+                  "--gguf", p["gguf"], "--lora", lora_gguf,
+                  "--n", "200", "--warmup", "3",
+                  "--output_file", os.path.basename(bench_path)])
+        if rc != 0:
+            FAILED.append(f"escape A3 benchmark rc={rc}")
+    with open(summ_path, encoding="utf-8") as f:
+        summ = json.load(f)
+    payload = {
+        "available": True,
+        "path": "A3_runtime_lora_llamacpp",
+        "lora_gguf": lora_gguf,
+        "lora_bytes": os.path.getsize(lora_gguf),
+        "subset_summary": summ,
+        "subset_ex": {
+            "n": summ.get("total_examples"),
+            "execution_accuracy": summ.get("execution_accuracy"),
+            "exact_match": summ.get("exact_match"),
+        },
+        "e2e_ms_per_example": summ.get("e2e_ms_per_example"),
+        "note": ("TQ2_0 base + runtime LoRA GGUF; required one-line "
+                 "converter patch skipping weight_quant on LoraTorchTensor; "
+                 "CPU path, no NVML energy"),
+    }
+    if os.path.isfile(bench_path):
+        payload["benchmark_summary"] = (json.load(open(bench_path)) or {}).get("summary")
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    return meta_path
+
+
 def stage_escape(p):
     """A1-A4 deployment escape paths on one seed-locked 300-example subset.
 
@@ -389,6 +463,12 @@ def stage_escape(p):
 
     # --- A3: runtime LoRA on llama.cpp TQ2_0 (if verified artifact) --------
     a3 = os.path.join(RES, "escape_a3_runtime_lora.json")
+    if not os.path.isfile(a3):
+        try:
+            _try_a3(p, ckpt, subset, manifest)
+        except Exception as exc:  # noqa: BLE001
+            FAILED.append(f"escape A3 error: {type(exc).__name__}: {exc}")
+            log(f"[warn] escape A3 failed: {type(exc).__name__}: {exc}")
     if os.path.isfile(a3):
         payload["paths"]["A3_runtime_lora_llamacpp"] = json.load(
             open(a3, encoding="utf-8"))

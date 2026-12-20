@@ -1048,3 +1048,36 @@ notebooks/phase2_runner.py, tools/make_paper_tables.py (E91 tooling now on
 runtime). Started tools/provision_llamacpp.sh niced detached (pid 13815)
 during training to rebuild llama.cpp + TQ2_0 GGUF (wiped by stop) for
 Phase-2/A3 feasibility; test count 340.
+
+
+### 8.30 A3 runtime-LoRA feasibility verified; escape-path evaluator (E92)
+
+Provisioning finished 14:45 (llama-cli 6.75 MB; TQ2_0 GGUF 1,203,563,616
+bytes; smoke exit). A3 conversion probe with the B2 winner adapter
+(bitnet_r32_all_lr1e4/checkpoint_epoch3):
+- `convert_lora_to_gguf.py --base <HF cache bf16 snapshot> --outfile
+  /tmp/r32_lora.gguf --outtype bf16` first FAILED: AttributeError
+  'LoraTorchTensor' object has no attribute 'float' in
+  conversion/bitnet.py::weight_quant (BitNet.modify_tensors tries to
+  ternary-quantize LoRA tensors).
+- One-line compatibility patch (skip weight_quant when
+  type(data_torch).__name__ == 'LoraTorchTensor') makes conversion succeed:
+  /tmp/r32_lora.gguf = 86,536,992 bytes (420 tensors, 86.5 MB). Patch is
+  captured idempotently in tools/patch_qvac_lora_bitnet.py and inlined in
+  tools/provision_llamacpp.sh for future provisions.
+- `llama-cli --help` supports `--lora FNAME`. Smoke with
+  `-m bitnet.tq2_0.gguf --lora /tmp/r32_lora.gguf` generated "Paris"
+  coherently (Prompt 22.7 t/s, Generation 10.2 t/s, CPU 2 threads). So A3
+  is feasible on this build with the patch (must disclose patch in paper).
+- Greedy decoding requires `--temp 0 --seed 42` (llama-cli default sampling
+  is non-deterministic); generation parsing handles llama-cli's middle
+  truncated prompt echo ("... (truncated)\n") and trailing stats.
+- Implemented A3 evaluator: src/escape_paths.py `a3-eval` subcommand +
+  parse_llamacpp_generation (tests), benchmark_engines `--lora` option
+  (tests), phase2_runner `_try_a3` automatic conversion/eval/benchmark ->
+  results/escape_a3_runtime_lora.json (stage escape uses it when present).
+  Full 300-example A3 EX + 200-prompt benchmark run at Phase-2 when GPU
+  idle (CPU path ~1.5-2.5 h). Table 9 renders A3 row; Table 6 will include
+  benchmark_llamacpp_bitnet_lora.json separately from base.
+- NOTE: A3 greedy output on sample 0 looked repetitive; accuracy is an
+  empirical question for the full subset run, not assumed.

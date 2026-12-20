@@ -27,6 +27,24 @@ if [ ! -x "$QVAC/build/bin/llama-cli" ]; then
 fi
 [ -x "$QVAC/build/bin/llama-cli" ] && echo "binary OK" || { echo "BUILD FAILED"; tail -5 /tmp/build.log; }
 
+# A3 LoRA->GGUF compatibility: BitNet.modify_tensors must not ternary-quantize
+# LoraTorchTensor (idempotent patch; see tools/patch_qvac_lora_bitnet.py).
+if [ -f "$QVAC/conversion/bitnet.py" ]; then
+  nice -n 19 python - <<'PY'
+p = "/content/qvac-fabric-llm.cpp/conversion/bitnet.py"
+old = "]) and not ternary_weight:\n            # transform weight into 1/0/-1 (in fp32)\n            data_torch = self.weight_quant(data_torch)"
+new = "]) and not ternary_weight and type(data_torch).__name__ != 'LoraTorchTensor':\n            # transform weight into 1/0/-1 (in fp32)\n            data_torch = self.weight_quant(data_torch)"
+s = open(p, encoding="utf-8").read()
+if new in s:
+    print("converter already patched")
+elif old in s:
+    open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
+    print("converter patched for A3 LoRA")
+else:
+    print("converter patch pattern not found")
+PY
+fi
+
 echo "--- bf16 master weights ---"
 if [ ! -f "$BF16/config.json" ]; then
   nice -n 19 python - <<'PY'

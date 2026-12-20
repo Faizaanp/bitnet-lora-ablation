@@ -306,3 +306,22 @@ def test_load_prompts_rejects_object_without_prompt_text(tmp_path):
 def test_load_prompts_missing_path_raises():
     with pytest.raises(FileNotFoundError):
         be.load_prompts(os.path.join("does", "not", "exist.jsonl"))
+
+
+def test_run_llamacpp_path_appends_lora_flag(monkeypatch):
+    captured = {}
+
+    class _Proc:
+        returncode = 0
+        stdout = "ok\n[ Prompt: 27.4 t/s | Generation: 12.4 t/s ]\n"
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        captured["cmd"] = cmd
+        return _Proc()
+
+    monkeypatch.setattr(be.subprocess, "run", fake_run)
+    be.run_llamacpp_path("llama-cli", "model.gguf", "hello", 32,
+                         lora_path="/tmp/r32_lora.gguf")
+    cmd = captured["cmd"]
+    assert cmd[cmd.index("--lora") + 1] == "/tmp/r32_lora.gguf"

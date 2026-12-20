@@ -126,3 +126,35 @@ def test_a1_detects_surviving_delta(tmp_path):
     res = ep.a1_exact_collapse(adapter_dir, model_dir)
     assert res["exact_collapse"] is False
     assert res["changed_entries"] > 0
+
+
+def test_parse_llamacpp_generation_truncated_and_short():
+    prompt = "### Task: Generate SQL\n\n### SQL:\n"
+    long_out = ("banner\n\n> ### Task: Generate SQL\n\n### Database Schema:\n"
+                "CREATE TABLE ...\n... (truncated)\n"
+                "SELECT count(*) FROM singer;\n\n"
+                "[ Prompt: 25.0 t/s | Generation: 9.0 t/s ]\n\n> \n\nExiting...\n")
+    assert ep.parse_llamacpp_generation(long_out, "long prompt") == \
+        "SELECT count(*) FROM singer;"
+    short_out = ("banner\n\n> " + prompt +
+                 "SELECT count(*) FROM singer;\n\n"
+                 "[ Prompt: 25.0 t/s | Generation: 9.0 t/s ]\n\n> \n\nExiting...\n")
+    assert ep.parse_llamacpp_generation(short_out, prompt) == \
+        "SELECT count(*) FROM singer;"
+
+
+def test_patch_qvac_lora_bitnet_is_idempotent(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "patch_tool", REPO / "tools" / "patch_qvac_lora_bitnet.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    root = tmp_path / "qvac"
+    (root / "conversion").mkdir(parents=True)
+    (root / "conversion" / "bitnet.py").write_text(
+        "if foo ]) and not ternary_weight:\n"
+        "            # transform weight into 1/0/-1 (in fp32)\n"
+        "            data_torch = self.weight_quant(data_torch)\n")
+    assert mod.apply_patch(str(root)) == "patched"
+    assert mod.apply_patch(str(root)) == "already_patched"
+    assert "LoraTorchTensor" in (root / "conversion" / "bitnet.py").read_text()

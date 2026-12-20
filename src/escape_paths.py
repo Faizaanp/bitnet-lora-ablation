@@ -287,9 +287,121 @@ def merge_bf16_adapter(adapter_dir, base_model_id, out_dir):
             "note": "BF16 merged weights; ternary/TQ2_0 eligibility lost"}
 
 
+def parse_llamacpp_generation(stdout, prompt):
+    """Extract generated text from llama-cli stdout (single-turn prompt).
+
+    llama-cli echoes the prompt after '> ' (middle-truncated with
+    '... (truncated)\\n' for long prompts) and terminates with a
+    '[ Prompt: ... | Generation: ... ]' stats line.
+    """
+    text = stdout or ""
+    j = text.rfind("[ Prompt:")
+    body = text[:j] if j >= 0 else text
+    k = body.rfind("\n> ")
+    if k >= 0:
+        body = body[k + 3:]
+    marker = "... (truncated)\n"
+    t = body.find(marker)
+    if t >= 0:
+        body = body[t + len(marker):]
+    elif prompt and prompt in body:
+        body = body.split(prompt, 1)[1]
+    # drop trailing interactive prompt / exit lines
+    for tail in ("\n\n> \n\nExiting...", "\n> \n\nExiting..."):
+        if tail in body:
+            body = body.split(tail, 1)[0]
+    return body.strip()
+
+
+def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
+                   max_new_tokens=128, ctx=1024, threads=2):
+    """A3: evaluate llama.cpp TQ2_0 + runtime LoRA on the escape subset."""
+    import subprocess
+    import time
+    from pathlib import Path
+    from evaluate_spider import (execution_match, exact_match,
+                                 build_db_path_map)
+    from sql_logic import extract_sql
+
+    with open(subset_jsonl, encoding="utf-8") as f:
+        examples = [json.loads(line) for line in f if line.strip()]
+    db_map = build_db_path_map([db_dir])
+    results = []
+    ex_correct = em_correct = timeouts = db_missing = 0
+    wall_total = 0.0
+    for i, ex in enumerate(examples):
+        cmd = [str(binary), "-m", str(gguf_path), "-p", ex["prompt"],
+               "-n", str(int(max_new_tokens)), "-c", str(int(ctx)),
+               "--flash-attn", "on", "-t", str(int(threads)),
+               "--temp", "0", "--seed", "42"]
+        if lora_path:
+            cmd += ["--lora", str(lora_path)]
+        t0 = time.perf_counter()
+        proc = subprocess.run(cmd, capture_output=True, timeout=600)
+        wall_s = time.perf_counter() - t0
+        wall_total += wall_s
+        out = (proc.stdout or b"").decode("utf-8", "replace")
+        generated = parse_llamacpp_generation(out, ex["prompt"])
+        pred_sql = extract_sql(generated)
+        db_id = ex.get("db_id", "")
+        db_path = ex.get("db_path", "")
+        if not (db_path and os.path.exists(db_path)):
+            db_path = db_map.get(db_id, "")
+        if not db_path:
+            db_missing += 1
+        r = execution_match(pred_sql, ex["gold_sql"], db_path)
+        is_timeout = r is None
+        is_ex = r is True
+        is_em = exact_match(pred_sql, ex["gold_sql"])
+        ex_correct += int(is_ex)
+        em_correct += int(is_em)
+        timeouts += int(is_timeout)
+        results.append({
+            "idx": i, "db_id": db_id, "gold_sql": ex["gold_sql"],
+            "pred_sql": pred_sql, "generated_raw": generated,
+            "execution_match": is_ex, "ex_timeout": is_timeout,
+            "exact_match": is_em, "wall_s": round(wall_s, 3),
+        })
+        if (i + 1) % 10 == 0:
+            print(f"  A3 {i + 1}/{len(examples)} EX={ex_correct} "
+                  f"({ex_correct / (i + 1) * 100:.1f}%)", flush=True)
+    n = len(examples)
+    summary = {
+        "path": "A3_runtime_lora_llamacpp",
+        "binary": str(binary), "gguf": str(gguf_path),
+        "lora": str(lora_path) if lora_path else None,
+        "eval_jsonl": str(subset_jsonl),
+        "total_examples": n,
+        "execution_accuracy": round(ex_correct / n * 100, 2) if n else 0.0,
+        "exact_match": round(em_correct / n * 100, 2) if n else 0.0,
+        "ex_correct": ex_correct, "em_correct": em_correct,
+        "ex_timeouts": timeouts, "db_missing": db_missing,
+        "eval_time_sec": round(wall_total, 1),
+        "e2e_ms_per_example": round(wall_total / n * 1000, 1) if n else None,
+        "decoding": "greedy (--temp 0 --seed 42)",
+        "energy_scope": "not sampled (CPU path)",
+        "lora_bytes": (os.path.getsize(lora_path)
+                       if lora_path and os.path.isfile(lora_path) else None),
+    }
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "eval_results_subset300.json", "w", encoding="utf-8") as f:
+        json.dump(results, f, indent=2)
+    with open(out / "eval_summary_subset300.json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+    return summary
+
+
 def _cmd_subset(a):
     m = make_dev_subset(a.dev_jsonl, a.out, a.manifest, a.n, a.seed)
     print(json.dumps({k: v for k, v in m.items() if k != "indices"}, indent=2))
+    return 0
+
+
+def _cmd_a3_eval(a):
+    summary = a3_eval_subset(a.binary, a.gguf, a.lora, a.subset, a.db_dir,
+                             a.out_dir, a.max_new_tokens, a.ctx, a.threads)
+    print(json.dumps(summary, indent=2))
     return 0
 
 
@@ -355,6 +467,18 @@ def main(argv=None):
     p.add_argument("--bits", type=int, default=8)
     p.add_argument("--out", required=True)
     p.set_defaults(func=_cmd_a4)
+
+    p = sub.add_parser("a3-eval")
+    p.add_argument("--binary", required=True)
+    p.add_argument("--gguf", required=True)
+    p.add_argument("--lora", default=None)
+    p.add_argument("--subset", required=True)
+    p.add_argument("--db-dir", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--max-new-tokens", type=int, default=128)
+    p.add_argument("--ctx", type=int, default=1024)
+    p.add_argument("--threads", type=int, default=2)
+    p.set_defaults(func=_cmd_a3_eval)
 
     args = ap.parse_args(argv)
     return args.func(args)

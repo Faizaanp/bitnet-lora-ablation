@@ -323,17 +323,21 @@ def parse_llamacpp_output(text: str):
 
 
 def run_llamacpp_path(binary: str, gguf_path: str, prompt: str,
-                      n_predict: int, ctx: int = 1024) -> dict:
+                      n_predict: int, ctx: int = 1024,
+                      lora_path: str | None = None) -> dict:
     """Run one llama-cli generation and parse its throughput line.
 
     Forced CPU-ternary flags (findings-v2 E4): ``-c 1024 --flash-attn on
     -t 2``.  The prompt is passed as an argv element (never a shell string).
+    When ``lora_path`` is given, appends ``--lora <gguf>`` (A3 runtime LoRA).
     """
     cmd = [
         str(binary), "-m", str(gguf_path), "-p", str(prompt),
         "-n", str(int(n_predict)),
         "-c", str(int(ctx)), "--flash-attn", "on", "-t", "2",
     ]
+    if lora_path:
+        cmd += ["--lora", str(lora_path)]
     started = time.perf_counter()
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     wall_s = time.perf_counter() - started
@@ -540,6 +544,8 @@ def main(argv=None):
                     help="llama.cpp binary (llamacpp path)")
     ap.add_argument("--gguf", default=None,
                     help="GGUF model file (llamacpp path)")
+    ap.add_argument("--lora", default=None,
+                    help="optional LoRA adapter GGUF for runtime LoRA (A3)")
     ap.add_argument("--max_new_tokens", type=int, default=128)
     args = ap.parse_args(argv)
 
@@ -560,11 +566,11 @@ def main(argv=None):
     if args.path == "llamacpp":
         for prompt in wanted[: args.warmup]:
             run_llamacpp_path(args.engine_binary, args.gguf, prompt,
-                              args.max_new_tokens)
+                              args.max_new_tokens, lora_path=args.lora)
         calls = [
             calls_from_llamacpp(
                 run_llamacpp_path(args.engine_binary, args.gguf, prompt,
-                                  args.max_new_tokens),
+                                  args.max_new_tokens, lora_path=args.lora),
                 args.max_new_tokens, i,
             )
             for i, prompt in enumerate(wanted[args.warmup:])
@@ -596,11 +602,14 @@ def main(argv=None):
         calls=calls,
         max_new_tokens=args.max_new_tokens,
         warmup_examples=args.warmup,
-        # E45: this path times the base TQ2_0 GGUF; no adapter is merged, which
-        # is precisely the adapter-kernel gap (contribution A). Say so in the
-        # artifact instead of letting a reader assume fine-tuned timing.
-        note=("base TQ2_0 GGUF, no LoRA merged; timing only"
-              if args.path == "llamacpp" else None),
+        # E45: without --lora this path times the base TQ2_0 GGUF; say so in
+        # the artifact instead of letting a reader assume fine-tuned timing.
+        note=(
+            (f"TQ2_0 base + runtime LoRA GGUF ({os.path.basename(args.lora)}); "
+             "A3 escape path"
+             if args.path == "llamacpp" and args.lora else
+             "base TQ2_0 GGUF, no LoRA merged; timing only"
+             if args.path == "llamacpp" else None)),
         energy=energy,
     )
     os.makedirs(args.output_dir, exist_ok=True)
