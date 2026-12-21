@@ -1230,3 +1230,11 @@ qwen_4bit_seed42 full-dev (checkpoint_epoch2): EX 63.44% (656/1034), EM 41.10%
 Stage E 4/6 complete. Qwen leads BitNet by ~28 pp full-dev (63.44 vs BitNet
 mean 35.14), matching the zero-shot base gap (51.74 vs 20.6) and selection
 curves. Watcher armed for qwen_4bit_seed123 summary / B2 completion.
+
+
+### 8.41 Stage E Qwen seed123 full-dev (2026-12-21 21:14)
+
+qwen_4bit_seed123 full-dev (checkpoint_epoch3): EX 65.96% (682/1034), EM 41.97%
+(434/1034), 0 timeouts, 0 db_missing, eval_time 4301.0s (1.19h), peak 2.27 GB.
+Stage E 5/6. Qwen seed456 full-dev started on checkpoint_epoch2 (ETA ~22:35),
+then Stage F. Consistency checker passes for all 5 available rows.

@@ -34,7 +34,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage B selection (`results/v2/selection.json`) | **complete** — winner `r32/all lr 1e-4` (selection_score 52.0) |
 | B2 Stage C zero-shot full-dev baselines | **complete** |
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
-| B2 Stage E full-dev evals (n=1034, 6 finalists) | **4/6 complete** (all BitNet seeds + Qwen seed42); remaining Qwen seeds 123/456 pending |
+| B2 Stage E full-dev evals (n=1034, 6 finalists) | **5/6 complete** (all BitNet seeds + Qwen seeds 42/123); remaining Qwen seed456 pending |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | pending (after Stage E) |
 | Phase-2 engine matrix + adapter gap + A1–A4 escape paths | pending (tooling ready; A3 converter patch verified) |
 | Phase-3 multi-task transfer | pending |
