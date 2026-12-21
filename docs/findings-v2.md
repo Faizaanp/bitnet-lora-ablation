@@ -1192,3 +1192,19 @@ results/v2/b2/analysis_summary.json + docs/tables/analysis_summary.md. Partial
 run on BitNet seeds 42/123: gain +14.89/+14.51 pp over zero-shot; seed42
 strata: JOIN 17.0% (n=412), GROUP BY 37.5% (n=277), ORDER BY 43.1% (n=241),
 HAVING 29.1% (n=79), set-op 9.8% (n=82), subquery 14.5% (n=83). Test added.
+
+
+### 8.38 A1 flip count for the r32 finalist: NOT bit-exact (E97, 2026-12-21)
+
+Ran escape_paths.py a1 on bitnet_r32_all_lr1e4/checkpoint_epoch3 against the
+cached BF16 base (nice 19) before Phase-2: 210 layers, 2,084,044,800 entries,
+60,858,422 changed entries (2.92%), 0 layers equal to base (every layer has
+some changed entry), max|dW| 0.168, exact_collapse=false. The r4 analytic
+result (all margins <1, 210/210 layers collapse) does NOT extend to the
+stronger r32 adapter. A1 therefore requires empirical evaluation of the
+merged model, implemented as escape_paths.py `a1-merge` (materialize merged
+ternary-grid weights in a BF16 dir) + evaluate_spider subset300 in
+phase2_runner stage_escape (auto-runs when exact_collapse is false). Paper
+4.3/4.5/Limitations and README updated to state the measured flip count and
+pending A1 empirical result. Updated escape_paths.py/phase2_runner.py/
+make_paper_tables.py pushed to runtime.

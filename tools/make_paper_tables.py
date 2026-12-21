@@ -396,18 +396,31 @@ def _escape_row(key, d, finalist_ex):
     """One escape-path table row from a stage_escape path payload."""
     d = d or {}
     if key.startswith("A1"):
-        ex = ((d.get("subset_ex") or {}).get("execution_accuracy"))
+        s = d.get("subset_summary") or {}
+        ex = s.get("execution_accuracy",
+                   (d.get("subset_ex") or {}).get("execution_accuracy"))
         fmt = "ternary"
-        elig = "yes (base only)"
+        elig = "yes (base only)" if d.get("exact_collapse") else "yes (merged)"
         n_layers = d.get("n_layers")
         eq = d.get("layers_equal_base")
         changed = d.get("changed_entries")
-        note = ("exact collapse: merged == base"
-                + (f" ({eq}/{n_layers} layers, {changed} changed entries)"
-                   if n_layers is not None else ""))
-        bytes_s = "base GGUF" if d.get("exact_collapse") else PENDING
-        ms = PENDING
-        mem = PENDING
+        frac = d.get("changed_fraction")
+        if d.get("exact_collapse"):
+            note = ("exact collapse: merged == base"
+                    + (f" ({eq}/{n_layers} layers, {changed} changed entries)"
+                       if n_layers is not None else ""))
+        else:
+            note = (f"not exact: {changed}/{d.get('total_entries')} entries "
+                    f"changed ({_fmt((frac or 0) * 100, 2, '%')}); empirical "
+                    "eval of merged model")
+        mb = d.get("merged_bytes") or (d.get("merge") or {}).get("merged_bytes")
+        bytes_s = (_fmt(mb / 1e6 if isinstance(mb, (int, float)) else None,
+                        1, " MB") if mb else
+                   ("base GGUF" if d.get("exact_collapse") else PENDING))
+        t = s.get("eval_time_sec")
+        tot = s.get("total_examples")
+        ms = _fmt(t / tot * 1000 if t and tot else None, 1, " ms")
+        mem = _fmt(s.get("peak_gpu_mem_gb"), 2, " GB") if s else PENDING
     elif key.startswith("A2"):
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy")

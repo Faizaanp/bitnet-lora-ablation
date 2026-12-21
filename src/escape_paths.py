@@ -176,6 +176,7 @@ def a1_exact_collapse(adapter_dir, model_dir, max_layers=None):
     if not per_layer:
         raise SystemExit("no adapter layers matched base weights")
     layers_equal = sum(1 for v in per_layer.values() if v["all_equal"])
+    layers_changed = len(per_layer) - layers_equal
     return {
         "path": "A1_naive_ternary_merge",
         "adapter_dir": str(adapter_dir),
@@ -184,15 +185,92 @@ def a1_exact_collapse(adapter_dir, model_dir, max_layers=None):
         "n_layers": len(per_layer),
         "total_entries": total_entries,
         "changed_entries": changed_total,
+        "changed_fraction": (changed_total / total_entries
+                             if total_entries else 0.0),
         "layers_equal_base": layers_equal,
-        "layers_collapsing": len(per_layer) - layers_equal,
+        "layers_with_any_change": layers_changed,
         "max_abs_delta": max_delta,
         "exact_collapse": changed_total == 0,
         "per_layer": per_layer,
         "note": ("exact: every merged ternary weight equals the unadapted "
                  "weight; A1 accuracy equals the zero-shot base on the same rows"
                  if changed_total == 0 else
-                 "NOT exact: some entries changed; evaluate A1 empirically"),
+                 "NOT exact: some entries changed; A1 must be evaluated "
+                 "empirically on the merged model"),
+    }
+
+
+def a1_merge_bf16(adapter_dir, model_dir, out_dir):
+    """A1 empirical: materialize naive ternary-merged weights as BF16 dir.
+
+    For each adapted layer: gamma = mean(|W|), merged_s = round((W + dW)/gamma)
+    clipped to {-1,0,1}, W_merged = merged_s * gamma (BF16). Non-adapted
+    tensors are copied unchanged. Returns metadata (no evaluation).
+    """
+    import shutil
+    import torch
+    from safetensors import safe_open
+    from safetensors.torch import save_file
+    from adapter_gap import (load_adapter_matrices, adapter_deltas,
+                             normalise_layer_name)
+
+    cfg_path = os.path.join(adapter_dir, "adapter_config.json")
+    scaling = 1.0
+    if os.path.isfile(cfg_path):
+        cfg = json.load(open(cfg_path, encoding="utf-8"))
+        r = cfg.get("r") or cfg.get("rank")
+        a = cfg.get("lora_alpha", cfg.get("alpha"))
+        if r and a:
+            scaling = float(a) / float(r)
+    pairs = load_adapter_matrices(adapter_dir)
+    deltas = {normalise_layer_name(k): v
+              for k, v in adapter_deltas(pairs, scaling=scaling).items()}
+    files = _model_safetensors(model_dir)
+    if not files:
+        raise SystemExit(f"no safetensors under {model_dir}")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    changed_total = 0
+    entries_total = 0
+    layers = 0
+    for path in files:
+        tensors = {}
+        with safe_open(path, framework="pt") as f:
+            meta = f.metadata()
+            for name in f.keys():
+                t = f.get_tensor(name)
+                delta = (deltas.get(normalise_layer_name(name))
+                         if name.endswith(".weight") else None)
+                if delta is not None and tuple(t.shape) == tuple(delta.shape):
+                    W = t.detach().float()
+                    gamma = float(W.abs().mean().item())
+                    if gamma > 0:
+                        base_s = torch.clamp(torch.round(W / gamma), -1.0, 1.0)
+                        merged_s = torch.clamp(
+                            torch.round((W + delta) / gamma), -1.0, 1.0)
+                        changed_total += int((merged_s != base_s).sum().item())
+                        entries_total += int(W.numel())
+                        layers += 1
+                        t = (merged_s * gamma).to(t.dtype)
+                tensors[name] = t.contiguous()
+        save_file(tensors, str(out / Path(path).name), metadata=meta)
+        del tensors
+    for f in Path(model_dir).iterdir():
+        if f.is_file() and not f.name.endswith(".safetensors"):
+            shutil.copy2(f, out / f.name)
+    bytes_ = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
+    return {
+        "path": "A1_naive_ternary_merge",
+        "adapter_dir": str(adapter_dir),
+        "model_dir": str(model_dir),
+        "merged_dir": str(out_dir),
+        "merged_bytes": bytes_,
+        "n_layers": layers,
+        "total_entries": entries_total,
+        "changed_entries": changed_total,
+        "changed_fraction": changed_total / entries_total if entries_total else 0.0,
+        "exact_collapse": changed_total == 0,
+        "note": "materialized naive ternary merge (BF16 container, ternary grid)",
     }
 
 
@@ -437,6 +515,14 @@ def _cmd_a2(a):
     return 0
 
 
+def _cmd_a1_merge(a):
+    payload = a1_merge_bf16(a.adapter_dir, a.model_dir, a.out_dir)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
 def _cmd_a4(a):
     from adapter_gap import load_adapter_matrices
     pairs = load_adapter_matrices(a.adapter_dir)
@@ -474,6 +560,13 @@ def main(argv=None):
     p.add_argument("--out-dir", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(func=_cmd_a2)
+
+    p = sub.add_parser("a1-merge")
+    p.add_argument("--adapter-dir", required=True)
+    p.add_argument("--model-dir", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=_cmd_a1_merge)
 
     p = sub.add_parser("a4-recon")
     p.add_argument("--adapter-dir", required=True)

@@ -158,3 +158,29 @@ def test_patch_qvac_lora_bitnet_is_idempotent(tmp_path):
     assert mod.apply_patch(str(root)) == "patched"
     assert mod.apply_patch(str(root)) == "already_patched"
     assert "LoraTorchTensor" in (root / "conversion" / "bitnet.py").read_text()
+
+
+def test_a1_merge_bf16_changes_entries_and_copies_config(tmp_path):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("safetensors.torch")
+    from safetensors.torch import save_file
+    W = torch.tensor([[1.0, 0.0], [0.0, -1.0]])
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    save_file({"model.layers.0.self_attn.q_proj.weight": W},
+              str(model_dir / "model.safetensors"))
+    (model_dir / "config.json").write_text("{}")
+    adapter_dir = tmp_path / "adapter"
+    adapter_dir.mkdir()
+    A = torch.ones(2, 2)
+    B = torch.ones(2, 2)
+    save_file({"base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": A,
+               "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": B},
+              str(adapter_dir / "adapter_model.safetensors"))
+    (adapter_dir / "adapter_config.json").write_text(json.dumps(
+        {"r": 2, "lora_alpha": 2, "target_modules": ["q_proj"]}))
+    out = tmp_path / "merged"
+    meta = ep.a1_merge_bf16(adapter_dir, model_dir, out)
+    assert meta["changed_entries"] > 0
+    assert (out / "config.json").is_file()
+    assert (out / "model.safetensors").is_file()

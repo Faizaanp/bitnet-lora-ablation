@@ -393,14 +393,54 @@ def stage_escape(p):
             FAILED.append("escape A1: no base model dir (provision BF16)")
     if os.path.isfile(a1_path):
         a1 = json.load(open(a1_path, encoding="utf-8"))
-        zs = os.path.join(RES, "b2", "zero_shot_bitnet",
-                          "eval_results_dev.json")
-        if os.path.isfile(zs) and manifest.get("indices"):
-            a1["subset_ex"] = esc.subset_ex_from_results_file(
-                zs, manifest["indices"])
+        if a1.get("exact_collapse"):
+            zs = os.path.join(RES, "b2", "zero_shot_bitnet",
+                              "eval_results_dev.json")
+            if os.path.isfile(zs) and manifest.get("indices"):
+                a1["subset_ex"] = esc.subset_ex_from_results_file(
+                    zs, manifest["indices"])
+            else:
+                a1["subset_ex"] = None
+                FAILED.append("escape A1: zero-shot per-example results missing")
         else:
-            a1["subset_ex"] = None
-            FAILED.append("escape A1: zero-shot per-example results missing")
+            # Not bit-exact for the finalist adapter -> evaluate merged model
+            a1_dir = "/content/merged_a1_best"
+            a1_meta = os.path.join(RES, "escape_a1_merge.json")
+            a1_eval = os.path.join(RES, "escape_a1_eval")
+            a1_sum_path = os.path.join(a1_eval,
+                                       "eval_summary_subset300.json")
+            if not os.path.isfile(a1_meta):
+                base_dir = find_base_model()
+                if base_dir:
+                    rc = run([sys.executable, "-u", "src/escape_paths.py",
+                              "a1-merge", "--adapter-dir", ckpt,
+                              "--model-dir", base_dir,
+                              "--out-dir", a1_dir, "--out", a1_meta])
+                    if rc != 0:
+                        FAILED.append(f"escape A1 merge rc={rc}")
+                else:
+                    FAILED.append("escape A1 merge: no base model dir")
+            if os.path.isfile(a1_meta) and not os.path.isfile(a1_sum_path):
+                rc = run([sys.executable, "-u", "src/evaluate_spider.py",
+                          "--checkpoint_dir", a1_dir,
+                          "--base_model_dir", a1_dir,
+                          "--model_type", "bitnet", "--zero_shot",
+                          "--data_dir", DATA, "--spider_db_dir", DB,
+                          "--output_dir", a1_eval, "--eval_jsonl", subset,
+                          "--eval_split_label", "subset300", "--seed", "42",
+                          "--run_label", "escape_a1"])
+                if rc != 0:
+                    FAILED.append(f"escape A1 eval rc={rc}")
+            if os.path.isfile(a1_meta):
+                a1["merge"] = json.load(open(a1_meta, encoding="utf-8"))
+            if os.path.isfile(a1_sum_path):
+                summ = json.load(open(a1_sum_path, encoding="utf-8"))
+                a1["subset_summary"] = summ
+                a1["subset_ex"] = {
+                    "n": summ.get("total_examples"),
+                    "execution_accuracy": summ.get("execution_accuracy"),
+                    "exact_match": summ.get("exact_match"),
+                }
         payload["paths"]["A1_naive_ternary_merge"] = a1
 
     # --- A2: dequantize-merge-recast (merged BF16) -------------------------

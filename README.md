@@ -95,9 +95,13 @@ Qwen full-dev finalist numbers and the paired significance tests are pending.
 Across 210 adapted projection matrices (γ = 2.1729, scaling α/r = 2.0):
 round-to-zero fraction **1.0000**, **210/210 layers collapse** under ternary
 re-quantization, margin max|ΔW|/(γ/2) **0.0065–0.0630**, mean ‖ΔW‖ 10.26.
-A naive merge into ternary weights returns the unadapted base. A1–A4 escape
+A naive merge into ternary weights returns the unadapted base for the r4
+adapter. For the stronger B2 finalist (r32/all), the measured flip count is
+60,858,422 / 2,084,044,800 entries changed (2.92%; all 210 layers have some
+changed entry, max |ΔW| 0.168), so A1 is not bit-exact there and its merged
+model will be evaluated empirically on the 300-example subset. A1–A4 escape
 paths are implemented (`src/escape_paths.py`, `phase2_runner --stage escape`)
-and will be measured on a seed-42 300-example dev subset in Phase-2.
+and will be measured in Phase-2.
 
 **A3 runtime LoRA feasibility verified**: PEFT→GGUF conversion of the r32
 adapter works after a one-line converter compatibility patch

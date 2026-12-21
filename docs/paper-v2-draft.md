@@ -329,11 +329,15 @@ any realistic adapter — so the margin is reported as the measurement.
 This is one adapter, one seed (r4/all). Phase-2 repeats the analytic gap for
 the B2 finalist (r32/all) and adds the A1-A4 escape-path matrix on a
 seed-locked 300-example dev subset, which is where the gap becomes a cost
-rather than a collapse. A1 is exact collapse (merged == base); A2 restores
-adaptation only by leaving the ternary format (BF16); A3 is reported only if
-adapter->GGUF conversion is verified; A4 quantifies how far the adapter can
-be compressed before accuracy degrades. PENDING until the Phase-2 artifacts
-exist.
+rather than a collapse. **The r32 finalist is not bit-exact under naive
+merge**: across 210 layers, 2,084,044,800 weight entries, the re-quantized
+merged weight differs from the unadapted ternary weight for **60,858,422
+entries (2.92%)**; all 210 layers contain some changed entry (max |ΔW| 0.168),
+so the r4 analytic proof does not extend automatically to stronger adapters.
+A1 therefore requires the empirical evaluation of the merged model (pending
+Phase-2). A2 restores adaptation only by leaving the ternary format (BF16);
+A3 is reported only if adapter->GGUF conversion is verified; A4 quantifies how
+far the adapter can be compressed before accuracy degrades.
 
 ### 4.4 Zero-shot full-dev baselines (complete)
 
@@ -431,10 +435,12 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-9 from artifacts),
    subset**, not all possible deployment strategies; in particular it does not
    evaluate a ternary-native adapter merged into the ternary base, which is a
    different research direction (ternary-aware adapters such as BitLoRA-style
-   constrained deltas are future work). A1 collapse is predicted analytically
-   for the r4 adapter and is confirmed only after the finalist flip-count
-   artifact reports `changed_entries == 0`; A2/A4 are evaluated on the same
-   seed-locked rows and A3 is feasibility-gated as noted above.
+   constrained deltas are future work). For the r4 adapter, A1 is analytic
+   collapse (210/210 layers); for the stronger r32 finalist the measured flip
+   count is 60,858,422 / 2,084,044,800 entries (2.92%) changed across 210
+   layers, so A1 is not bit-exact and its merged model must be evaluated
+   empirically (pending Phase-2); A2/A4 are evaluated on the same seed-locked
+   rows and A3 is feasibility-gated as noted above.
 
 **Threats to validity specific to this study:**
 
