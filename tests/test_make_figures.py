@@ -56,3 +56,31 @@ def test_consistency_checker_detects_bad_aggregate_and_checkpoint(tmp_path):
     errs = mod.run_checks(str(tmp_path), str(tmp_path))
     assert any("checkpoint=checkpoint_epoch2" in e for e in errs)
     assert any("aggregate bitnet/execution_accuracy" in e for e in errs)
+
+
+def test_analyze_results_gain_and_stability(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "analyze_results", REPO / "tools" / "analyze_results.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    b2 = tmp_path / "b2"
+    for label, ex in (("zero_shot_bitnet", [True, False, False, True]),
+                      ("bitnet_r32_all_lr1e4", [True, True, False, True]),
+                      ("bitnet_best_all_r32_1e-4_seed123", [True, False, True, False])):
+        d = b2 / label
+        d.mkdir(parents=True)
+        rows = [{"idx": i, "gold_sql": "SELECT * FROM t JOIN u",
+                 "difficulty": "easy", "execution_match": bool(v),
+                 "exact_match": False, "pred_sql": "SELECT 1",
+                 "generated_raw": "SELECT 1"}
+                for i, v in enumerate(ex)]
+        (d / "eval_results_dev.json").write_text(json.dumps(rows))
+    an = mod.build_analysis(str(tmp_path))
+    assert an["availability"]["bitnet_r32_all_lr1e4"] is True
+    g = an["models"]["bitnet"]["seeds"]["42"]["gain_vs_zero_shot"]
+    assert g["finalist_only"] == 1 and g["base_only"] == 0
+    assert g["gain_pp"] == 25.0
+    assert an["models"]["bitnet"]["stability"]["solved_by_k_seeds"]["1"] == 1
+    md = mod.to_markdown(an)
+    assert "gain vs zero-shot" in md and "bitnet" in md

@@ -1180,3 +1180,15 @@ timeouts/missing DBs, checkpoint basename equals eval_history best epoch),
 seed_aggregate mean/std vs recomputed summary values, stats_pairs_all has 3
 seeds + CIs, and (--strict) no PENDING in docs/tables. Test added; current
 local artifacts pass (rc=0).
+
+
+### 8.37 Per-example analysis pack (E96, 2026-12-21)
+
+tools/analyze_results.py computes from full-dev per-example results (as they
+become available): paired gain over zero-shot (both/finalist-only/base-only),
+seed stability and oracle any-seed EX, structural SQL strata (JOIN, GROUP BY,
+ORDER BY, HAVING, set ops, subquery) and heuristic difficulty breakdown; writes
+results/v2/b2/analysis_summary.json + docs/tables/analysis_summary.md. Partial
+run on BitNet seeds 42/123: gain +14.89/+14.51 pp over zero-shot; seed42
+strata: JOIN 17.0% (n=412), GROUP BY 37.5% (n=277), ORDER BY 43.1% (n=241),
+HAVING 29.1% (n=79), set-op 9.8% (n=82), subquery 14.5% (n=83). Test added.
