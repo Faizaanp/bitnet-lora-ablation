@@ -97,7 +97,7 @@ class TestSignificanceTable:
         pair = {"bootstrap": {"delta": -0.24, "p_value": 0.0002},
                 "randomization": {"p_value": 0.0008}}
         md = pt.table_significance(pair)
-        assert "-24.00 pp" in md
+        assert "-24.00 pp" in md and "95% CI" in md
         assert "0.0002" in md
 
     def test_pending_without_pair(self):

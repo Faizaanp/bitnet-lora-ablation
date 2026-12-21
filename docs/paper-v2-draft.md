@@ -27,7 +27,11 @@ matrix** (PyTorch eager, `torch.compile`, `llama.cpp` TQ2_0) with GPU energy
 measured by NVML (the CPU-only llama.cpp path reports wall-clock throughput,
 not NVML energy); and (iii) a **multi-task transfer** test of the ternary LoRA
 recipe. All accuracy comparisons use the full Spider dev split (n = 1034), three
-seeds and paired significance tests. <RESULTS PENDING>
+seeds and paired significance tests. On full Spider dev (n=1034, 3 seeds),
+LoRA lifts BitNet from 20.60% to 35.14±0.34% EX and Qwen2.5-3B NF4 from 51.74%
+to 64.44±1.34% EX; the Qwen lead is 29.3 pp (all-seed hierarchical paired
+bootstrap 95% CI [-32.1, -26.4] pp, p<1e-4). Engine-matrix/energy and
+multi-task results are pending.
 
 ## 1. Introduction
 
@@ -227,10 +231,10 @@ before A1 is reported as exact.
 | B1 LR sweep | `results/v2/b1_running_curves.json` | 100 | 42 | complete (four LRs) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
 | Escape paths A1–A4 | `results/v2/escape_paths.json` | 300 (seed-42 subset) | 42 | PENDING (Phase-2 tooling + A3 patch ready, E91/E92) |
-| Finalists, full dev | `results/v2/b2/<label>/eval_summary_dev.json` | 1034 | {42,123,456} | **2/6 complete** (BitNet seed42 35.49% EX; seed123 35.11% EX; 4 pending) |
-| Engine matrix, energy | — | 200 prompts | 42 | PENDING (needs Phase-2) |
-| Multi-task transfer | — | task test splits | 42 | PENDING (needs Phase-3) |
-| Paired statistics | — | 1034 | 3 seed-matched pairs | PENDING (needs Stage F + `tools/all_seed_stats.py`) |
+| Finalists, full dev | `results/v2/b2/<label>/eval_summary_dev.json` | 1034 | {42,123,456} | **6/6 complete** (BitNet 35.14±0.34% EX; Qwen 64.44±1.34% EX) |
+| Engine matrix, energy | - | 200 prompts | 42 | PENDING (needs Phase-2) |
+| Multi-task transfer | - | task test splits | 42 | PENDING (needs Phase-3) |
+| Paired statistics | `results/v2/b2/stats_pairs_all.json` | 1034 | 3 seed-matched pairs | **complete** (seed42 Δ -27.95 pp; all-seed Δ -29.30 pp, CI [-32.11, -26.43], p<1e-4) |
 
 Selection numbers come from the locked 100-example validation sample
 (`val_sample_100.jsonl`, seed 42, `stratified: false`). They are selection
@@ -353,24 +357,56 @@ The un-adapted ternary base trails the 4-bit Qwen base by 31 points of execution
 whatever the fine-tuned finalists achieve, closing that gap is the adaptation's job, and
 the zero-shot numbers are the floor against which Tables 4-5 are read.
 
-### 4.5 Not yet reported
+### 4.5 Finalists on full Spider dev and paired significance (complete)
 
-Full-dev accuracy, seed variance, paired significance, the engine matrix
-(including the llama.cpp TQ2_0 path), energy per prompt, the A1-A4 escape-path
-matrix, and multi-task blueprint transfer all remain **PENDING**; their tables
-in `docs/tables/` say so explicitly rather than carrying placeholder numbers.
-Selection-sample curves show Qwen LoRA ahead of BitNet LoRA (all-epoch ranges
-69-82 vs 41-57; best-epoch 79-82 vs 51-57 across finalist seeds); full-dev
-three-seed means and paired tests decide whether that gap holds and are not
-pre-empted here. The
-deployment framing is deliberately outcome-neutral: Qwen's accuracy advantage
-(if confirmed) and BitNet's memory/engine trade-offs are both results of the
-audit, and the adapter-kernel gap (Section 4.3) is independent of which model
-wins on EX. On this runtime the llama.cpp TQ2_0 benchmark currently times the
-**base** GGUF without an adapter (timing only); A3 runtime LoRA is reported
-only if adapter->GGUF conversion is verified (the converter compatibility
-patch is documented in findings E92), otherwise A3 is marked
-unavailable and the deployment limitation is stated in Section 5.
+On the full 1034-example dev split (three seeds {42,123,456}, best-epoch
+checkpoints, 0 execution timeouts, 0 missing databases):
+
+| Finalist | Best-epoch checkpoint | Full-dev EX | Full-dev EM |
+|---|---|---:|---:|
+| BitNet r32/all, seed 42 | `checkpoint_epoch3` | 35.49% | 22.82% |
+| BitNet r32/all, seed 123 | `checkpoint_epoch2` | 35.11% | 22.73% |
+| BitNet r32/all, seed 456 | `checkpoint_epoch3` | 34.82% | 22.15% |
+| Qwen2.5-3B NF4, seed 42 | `checkpoint_epoch2` | 63.44% | 41.10% |
+| Qwen2.5-3B NF4, seed 123 | `checkpoint_epoch3` | 65.96% | 41.97% |
+| Qwen2.5-3B NF4, seed 456 | `checkpoint_epoch2` | 63.93% | 42.75% |
+| **BitNet mean ± s.d.** | | **35.14 ± 0.34%** | **22.57 ± 0.36%** |
+| **Qwen mean ± s.d.** | | **64.44 ± 1.34%** | **41.94 ± 0.83%** |
+
+Both models improve substantially over their zero-shot bases: BitNet
+20.60% → 35.14% (+14.5 pp) and Qwen 51.74% → 64.44% (+12.7 pp), so the
+adaptation gain is comparable (+12-15 pp) and the base-capability gap
+persists. The seed-42 pair is 35.49% vs 63.44% EX: Δ = -27.95 pp
+(paired-bootstrap 95% CI [-31.24, -24.66], p<1e-4; approximate randomization
+p<1e-4). Across all three seed-matched pairs the hierarchical paired
+bootstrap gives Δ = -29.30 pp (95% CI [-32.11, -26.43], p<1e-4; per-seed
+-27.95 / -30.85 / -29.11; BitNet-only rows 45/38/43 vs Qwen-only 334/357/344).
+Any-of-three-seeds oracle EX is 42.84% (BitNet) and 73.98% (Qwen), and the
+selection-sample ordering (Qwen 69-82 vs BitNet 41-57) anticipates the
+full-dev ordering; selection-best epochs overestimate full-dev accuracy by
+~14-30 pp, a winner's-curse/selection-sample caveat reported rather than
+hidden.
+
+Per-example structure explains where the gap lives (seed 42; heuristic SQL
+strata): BitNet vs Qwen EX on JOIN prompts 17.0% vs 42.5% (n=412), GROUP BY
+37.5% vs 52.0% (n=277), ORDER BY 43.1% vs 61.0% (n=241), HAVING 29.1% vs
+51.9% (n=79), set operations 9.8% vs 39.0% (n=82), subqueries 14.5% vs
+44.6% (n=83). BitNet's errors concentrate on compositional SQL; Qwen's lead
+is broad rather than confined to one stratum.
+
+### 4.6 Not yet reported
+
+The engine matrix (including the llama.cpp TQ2_0 path), energy per prompt, the
+A1-A4 escape-path matrix, and multi-task blueprint transfer remain
+**PENDING**; their tables in `docs/tables/` say so explicitly rather than
+carrying placeholder numbers. The deployment framing is deliberately
+outcome-neutral: the full-dev results confirm Qwen's accuracy lead alongside
+the structural adaptation result, and the adapter-kernel gap (Section 4.3) is
+independent of which model wins on EX. On this runtime the llama.cpp TQ2_0
+benchmark currently times the **base** GGUF without an adapter (timing only);
+A3 runtime LoRA is reported only if adapter->GGUF conversion is verified (the
+converter compatibility patch is documented in findings E92), otherwise A3 is
+marked unavailable and the deployment limitation is stated in Section 5.
 
 Regenerate: `python tools/make_paper_tables.py` (tables 1-9 from artifacts),
 `python tools/build_zip.py` (runtime snapshot).
@@ -475,7 +511,7 @@ and restoring them before `--resume`. Test suite: 348 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
 parsers and the ablation→finalist handoff policy.
 
-## 7. Conclusion (draft — full-dev and Phase-2/3 numbers pending)
+## 7. Conclusion (draft — Phase-2/3 numbers pending)
 
 The completed blocks support three claims. First, on the locked selection
 sample the v2 sweep reverses v1's rank and module conclusions: best-epoch EX
@@ -484,20 +520,20 @@ all-modules beats both single-module arms at rank 4 (40.0 vs 34.0 MLP and 26.0
 attention), and learning rate is monotone at the r4-attn anchor (5e-5 18.0 <
 1e-4 26.0 < 2e-4 37.0 < 5e-4 49.0). The ranking of r16 vs r32 is
 harness-sensitive (curve r32 > r16; standalone re-eval r16 > r32) and is
-reported with both columns. Second, LoRA adaptation works on the ternary base:
-full-dev EX rises from the 20.60% zero-shot BitNet baseline to 35.49% (seed 42)
-and 35.11% (seed 123), while Qwen2.5-3B NF4 starts higher (51.74% zero-shot)
-and remains stronger on the selection curves — the base-model gap, not an
-adaptation failure, dominates the accuracy comparison. Third, the
+reported with both columns. Second, LoRA adaptation works on both bases on
+full Spider dev (n=1034, 3 seeds): BitNet r32/all 35.14 ± 0.34% EX vs 20.60%
+zero-shot (+14.5 pp) and Qwen2.5-3B NF4 64.44 ± 1.34% EX vs 51.74% zero-shot
+(+12.7 pp). Qwen's accuracy lead is 29.30 pp (hierarchical paired-bootstrap
+95% CI [-32.11, -26.43], p<1e-4); adaptation does not close the base-capability
+gap, and the errors concentrate on compositional SQL. Third, the
 adapter–kernel gap is structural: for the r4 adapter every one of 210 layers
 collapses under ternary re-quantization (margins 0.0065–0.0630 of the rounding
-boundary), so a continuous LoRA adapter cannot be naively merged into a
-ternary checkpoint; deployment requires runtime LoRA (A3, feasible after a
-one-line converter compatibility patch) or leaving the ternary format (A2).
-Full three-seed full-dev means, paired tests, the A1–A4 escape-path frontier,
-the engine/energy matrix and multi-task transfer are pending completion of the
-remaining GPU runs; those numbers, not the selection curves, are the paper's
-headline results.
+boundary), and for the stronger r32 finalist 60.86M / 2.084B weight entries
+(2.92%) change under naive ternary merge, so A1 is not bit-exact there;
+deployment requires runtime LoRA (A3, feasible after a one-line converter
+compatibility patch) or leaving the ternary format (A2). The empirical A1–A4
+escape-path frontier, the engine/energy matrix and multi-task transfer are
+pending completion of Phase-2/3.
 
 ## References
 

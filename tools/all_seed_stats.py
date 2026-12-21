@@ -26,6 +26,9 @@ def main():
     ap.add_argument("--results_dir", default="results/v2")
     ap.add_argument("--out", default="results/v2/b2/stats_pairs_all.json")
     ap.add_argument("--n_resamples", type=int, default=10000)
+    ap.add_argument("--pair_out", default=None,
+                    help="optional path to write the seed-42 (best-config vs "
+                         "Qwen seed-42) paired test in Stage-F schema")
     a = ap.parse_args()
 
     pairs = []
@@ -52,6 +55,21 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
+    if a.pair_out:
+        # Seed-42 seed-matched pair (B2-selected config vs Qwen seed 42).
+        p0a, p0b = pairs[0]
+        pair = {
+            "a": paths["42"]["a"], "b": paths["42"]["b"],
+            "bootstrap": st.paired_bootstrap(p0a, p0b,
+                                             n_resamples=a.n_resamples),
+            "randomization": st.approximate_randomization(
+                p0a, p0b, n_permutations=a.n_resamples),
+        }
+        os.makedirs(os.path.dirname(os.path.abspath(a.pair_out)),
+                    exist_ok=True)
+        with open(a.pair_out, "w", encoding="utf-8") as f:
+            json.dump(pair, f, indent=2)
+        print("wrote", a.pair_out)
     print(json.dumps(out["hierarchical"], indent=2))
     print("wrote", a.out)
 

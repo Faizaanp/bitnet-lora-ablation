@@ -1238,3 +1238,31 @@ qwen_4bit_seed123 full-dev (checkpoint_epoch3): EX 65.96% (682/1034), EM 41.97%
 (434/1034), 0 timeouts, 0 db_missing, eval_time 4301.0s (1.19h), peak 2.27 GB.
 Stage E 5/6. Qwen seed456 full-dev started on checkpoint_epoch2 (ETA ~22:35),
 then Stage F. Consistency checker passes for all 5 available rows.
+
+
+### 8.42 B2 COMPLETE: Stage E/F final results (2026-12-21 22:33)
+
+Stage E 6/6 full-dev evals complete (n=1034, 0 timeouts, 0 db_missing):
+BitNet r32/all seeds 42/123/456 = 35.49/35.11/34.82% EX (367/363/360),
+EM 22.82/22.73/22.15; Qwen2.5-3B NF4 seeds 42/123/456 = 63.44/65.96/63.93% EX
+(656/682/661), EM 41.10/41.97/42.75. Checkpoints: BitNet ep3/ep2/ep3, Qwen
+ep2/ep3/ep2. Aggregate: BitNet EX 35.14 +/- 0.34 (EM 22.57 +/- 0.36); Qwen EX
+64.44 +/- 1.34 (EM 41.94 +/- 0.83). Gains over zero-shot: BitNet +14.5 pp
+(20.60), Qwen +12.7 pp (51.74).
+
+Stage F wrote seed_aggregate.json and stats_pair_best_qwen.json. BUG found in
+the Stage-F pair artifact: it compared bitnet seed123 (a) vs qwen seed42 (b)
+because bitnet_r32_all_lr1e4/eval_results_dev.json was absent on the fresh
+runtime (only its summary had been restored; seed123 per-example had been
+pushed), so first_result() skipped seed42. Preserved original as
+stats_pair_stagef_seed123.json and regenerated stats_pair_best_qwen.json with
+the intended seed42 pair via tools/all_seed_stats.py --pair_out:
+- seed42 pair: delta -27.95 pp (95% CI [-31.24, -24.66]), bootstrap p<1e-4,
+  randomization p<1e-4.
+- all-seed hierarchical bootstrap (3 pairs): delta -29.30 pp (95% CI
+  [-32.11, -26.43], p<1e-4); per-seed -27.95/-30.85/-29.11; BitNet-only rows
+  45/38/43 vs Qwen-only 334/357/344; per-seed randomization p all <1e-4.
+- oracle any-of-3-seeds EX: BitNet 42.84%, Qwen 73.98%.
+All 6 eval_results_dev.json now local. Table 4/5 generated; analysis_summary
+updated; consistency checker passes; paper abstract/4.1/4.5/4.6/conclusion and
+README updated. Phase-2 provisioning started 22:34 (llama.cpp building).

@@ -294,19 +294,40 @@ def table_finalists(aggregate):
     return _table(["model", "full-dev EX", "full-dev EM", "seeds"], body)
 
 
-def table_significance(pair):
+def table_significance(pair, pairs_all=None):
     """Table 5: paired tests on the same 1034 dev examples."""
-    if not pair:
-        return _table(["comparison", "Δ EX", "bootstrap p", "randomization p"],
-                      [["BitNet vs Qwen (paired)", PENDING, PENDING, PENDING]])
-    b = pair.get("bootstrap", {})
-    r = pair.get("randomization", {})
-    delta = b.get("delta")
-    return _table(
-        ["comparison", "Δ EX", "bootstrap p", "randomization p"],
-        [["BitNet vs Qwen (paired)",
-          _fmt(delta * 100 if isinstance(delta, float) else None, 2, " pp"),
-          _fmt(b.get("p_value"), 4), _fmt(r.get("p_value"), 4)]])
+    header = ["comparison", "Δ EX", "95% CI", "bootstrap p",
+              "randomization p"]
+    if not pair and not pairs_all:
+        return _table(header, [["BitNet vs Qwen (paired)", PENDING,
+                                PENDING, PENDING, PENDING]])
+    rows = []
+    if pair:
+        b = pair.get("bootstrap", {})
+        r = pair.get("randomization", {})
+        delta = b.get("delta")
+        lo, hi = b.get("ci_low"), b.get("ci_high")
+        ci = (f"[{_fmt(lo * 100 if isinstance(lo, float) else None, 2, ' pp')}, "
+              f"{_fmt(hi * 100 if isinstance(hi, float) else None, 2, ' pp')}]"
+              if lo is not None and hi is not None else PENDING)
+        rows.append(["BitNet vs Qwen (seed 42 pair)",
+                     _fmt(delta * 100 if isinstance(delta, float) else None,
+                          2, " pp"), ci, _fmt(b.get("p_value"), 4),
+                     _fmt(r.get("p_value"), 4)])
+    if pairs_all:
+        h = pairs_all.get("hierarchical") or {}
+        delta = h.get("delta")
+        lo, hi = h.get("ci_low"), h.get("ci_high")
+        ci = (f"[{_fmt(lo * 100 if isinstance(lo, float) else None, 2, ' pp')}, "
+              f"{_fmt(hi * 100 if isinstance(hi, float) else None, 2, ' pp')}]"
+              if lo is not None and hi is not None else PENDING)
+        rows.append(["All seeds (hierarchical bootstrap, 3 pairs)",
+                     _fmt(delta * 100 if isinstance(delta, float) else None,
+                          2, " pp"), ci, _fmt(h.get("p_value"), 4),
+                     "per-seed all <1e-4" if pairs_all.get("per_seed")
+                     and all((p.get("randomization") or {}).get("p_value", 1) < 1e-4
+                             for p in pairs_all["per_seed"]) else "see artifact"])
+    return _table(header, rows)
 
 
 def _short_layer(key):
@@ -544,6 +565,7 @@ def build_all(results_dir):
     curves = _load(os.path.join(results_dir, "b1_running_curves.json"))
     agg = _load(os.path.join(results_dir, "b2", "seed_aggregate.json"))
     pair = _load(os.path.join(results_dir, "b2", "stats_pair_best_qwen.json"))
+    pairs_all = _load(os.path.join(results_dir, "b2", "stats_pairs_all.json"))
     escape = _load(os.path.join(results_dir, "escape_paths.json"))
     bench = {}
     for name in sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []:
@@ -595,7 +617,7 @@ def build_all(results_dir):
         "table4_finalists.md": ("## Table 4 — Finalists on full Spider dev (n=1034)\n\n"
                                 + table_finalists(agg)),
         "table5_significance.md": ("## Table 5 — Paired significance tests\n\n"
-                                   + table_significance(pair)),
+                                   + table_significance(pair, pairs_all)),
         "table6_engines.md": ("## Table 6 — Engine matrix (same checkpoints)\n\n"
                               + table_engine_matrix(bench)
                               + "\n\n_Note: `llamacpp_bitnet` is a CPU-only "

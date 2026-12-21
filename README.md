@@ -20,7 +20,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
   `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`; running
   log: `docs/findings-v2.md`.
 
-## v2 results so far (as of 2026-12-21 01:05)
+## v2 results so far (as of 2026-12-21 22:33)
 
 > Results artifacts are kept locally under `results/v2/` (gitignored) and
 > summarized here. Paper tables are generated into `docs/tables/`.
@@ -34,11 +34,11 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage B selection (`results/v2/selection.json`) | **complete** — winner `r32/all lr 1e-4` (selection_score 52.0) |
 | B2 Stage C zero-shot full-dev baselines | **complete** |
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
-| B2 Stage E full-dev evals (n=1034, 6 finalists) | **5/6 complete** (all BitNet seeds + Qwen seeds 42/123); remaining Qwen seed456 pending |
-| B2 Stage F statistics (`seed_aggregate`, paired tests) | pending (after Stage E) |
-| Phase-2 engine matrix + adapter gap + A1–A4 escape paths | pending (tooling ready; A3 converter patch verified) |
-| Phase-3 multi-task transfer | pending |
-| Tests | **348 passing** |
+| B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
+| B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
+| Phase-2 engine matrix + adapter gap + A1–A4 escape paths | pending (provisioning in progress; tooling ready; A3 patch verified) |
+| Phase-3 multi-task transfer | pending (val-selection design fixed) |
+| Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
 
@@ -79,15 +79,36 @@ every epoch by this sweep.
 Qwen LoRA is substantially stronger on the selection sample. Reported numbers
 come only from full Spider dev (n=1034) with three seeds and paired tests.
 
-### Stage E full-dev results completed so far (n=1034)
+### Stage E full-dev results (n=1034, all 6 finalists complete)
 
 | Finalist | Best-epoch checkpoint | EX | EM | Timeouts / missing DB |
 |---|---|---:|---:|---:|
 | BitNet r32/all seed 42 | `checkpoint_epoch3` | **35.49%** (367) | 22.82% (236) | 0 / 0 |
 | BitNet r32/all seed 123 | `checkpoint_epoch2` | **35.11%** (363) | 22.73% (235) | 0 / 0 |
+| BitNet r32/all seed 456 | `checkpoint_epoch3` | **34.82%** (360) | 22.15% (229) | 0 / 0 |
+| Qwen2.5-3B NF4 seed 42 | `checkpoint_epoch2` | **63.44%** (656) | 41.10% (425) | 0 / 0 |
+| Qwen2.5-3B NF4 seed 123 | `checkpoint_epoch3` | **65.96%** (682) | 41.97% (434) | 0 / 0 |
+| Qwen2.5-3B NF4 seed 456 | `checkpoint_epoch2` | **63.93%** (661) | 42.75% (442) | 0 / 0 |
 
-BitNet finalists are complete (mean 35.14% EX); the three Qwen full-dev evals (seeds 42/123/456) are running (Qwen seed42 on checkpoint_epoch2). Stage E resumes automatically via supervisor/B2.
-Qwen full-dev finalist numbers and the paired significance tests are pending.
+**Aggregate (3 seeds, mean ± sample s.d.)**: BitNet r32/all **35.14 ± 0.34% EX**
+(22.57 ± 0.36 EM); Qwen2.5-3B NF4 **64.44 ± 1.34% EX** (41.94 ± 0.83 EM).
+Both models improve over their zero-shot bases (BitNet 20.60% → 35.14%,
++14.5 pp; Qwen 51.74% → 64.44%, +12.7 pp); Qwen's accuracy lead (~29.3 pp)
+is consistent with the 31.1 pp zero-shot base gap.
+
+**Paired significance (same 1034 dev rows, 10k resamples)**:
+- Seed-42 pair (selected config vs Qwen seed 42): Δ EX = **−27.95 pp**
+  (95% CI [−31.24, −24.66]), bootstrap p < 1e-4, approximate-randomization
+  p < 1e-4.
+- All-seed hierarchical bootstrap (3 seed-matched pairs): Δ = **−29.30 pp**
+  (95% CI [−32.11, −26.43], p < 1e-4); per-seed Δ −27.95 / −30.85 / −29.11;
+  BitNet-only rows 45/38/43 vs Qwen-only 334/357/344.
+- Seed stability (any-of-3-seeds oracle): BitNet 42.84% EX, Qwen 73.98% EX.
+
+Per-example structural strata, gain-over-zero-shot, and error counts are in
+`docs/tables/analysis_summary.md` (BitNet vs Qwen on JOIN 17.0 vs 42.5%,
+GROUP BY 37.5 vs 52.0%, ORDER BY 43.1 vs 61.0%, HAVING 29.1 vs 51.9%,
+set-op 9.8 vs 39.0%, subquery 14.5 vs 44.6%).
 
 ### Adapter–kernel gap (r4 analytic; B2-finalist r32 repeat pending)
 
