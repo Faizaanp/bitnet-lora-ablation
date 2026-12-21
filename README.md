@@ -36,7 +36,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
-| Phase-2 engine matrix + adapter gap + A1–A4 escape paths | pending (provisioning in progress; tooling ready; A3 patch verified) |
+| Phase-2 engine matrix + adapter gap + A1–A4 escape paths | **partial**: `hf_eager_bitnet` & `hf_eager_qwen` benchmarks complete; `hf_compile` double-compile fixed (E99) and pending rerun; `llamacpp_bitnet` base benchmark + r32 gap + A1–A4 escape paths pending |
 | Phase-3 multi-task transfer | pending (val-selection design fixed) |
 | Tests | passing (CPU, no GPU/network needed) |
 

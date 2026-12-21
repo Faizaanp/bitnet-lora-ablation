@@ -1294,3 +1294,35 @@ benchmark_engines main to load eager and let run_hf_path compile once
 (E99); rerun only missing compile artifact via phase2_runner --stage engines
 after the current run finishes. hf_eager_qwen 13.8 min -> artifact;
 llamacpp_bitnet base benchmark running (~203 prompts, CPU, started 18:02 UTC).
+
+
+### 8.45 Stop during Phase-2 (2026-12-22 00:56 local)
+
+Stopped at user request. Local supervisor already off (kept off during Phase-2
+to avoid relaunching B2); local watchers killed. Remote Phase-2 stopped:
+phase2_runner, benchmark_engines, llama-cli and any eval/escape processes
+killed (stop log left counts 0). GPU idle; session terminated: 0 sessions,
+0.00 CU/h, balance 349.26 CU.
+
+State: B2 COMPLETE (Stage E 6/6; Stage F stats; BitNet 35.14+/-0.34% EX vs
+Qwen 64.44+/-1.34% EX; all-seed delta -29.30 pp CI [-32.11,-26.43] p<1e-4;
+Tables 4-5/README/paper updated and pushed to 8313bf2..b88596d).
+Phase-2 partial: benchmark_hf_eager_bitnet.json (31.3 min) and
+benchmark_hf_eager_qwen_4bit.json (13.8 min) completed and saved;
+hf_compile_bitnet failed at 18:02 UTC due double torch.compile (fixed E99:
+benchmark_engines loads eager, run_hf_path compiles once; pushed b88596d);
+llamacpp_bitnet base benchmark was ~70 min into its 200-prompt CPU run when
+killed (no artifact); adapter_gap r32 and escape paths A1-A4 not yet run.
+escape_a1.json proof exists (exact_collapse false; r32 changed_entries
+60,858,422 / 2,084,044,800 = 2.92%). Phase-3 not run.
+
+Bundles (verified sha256 both ends, results/v2/_download/20261222/):
+  all_weights.tgz  3,660,223,532 B  sha256 4ae6ce958d2394daca12e51dc3d59688c0a898d4a2659136591208313ce5eec2
+  artifacts_d.tgz        443,521 B  sha256 012ca4c866d5116d21f13113ccc83a5b96c4c99b9e624bdfb164b05e17c3daee
+Ingested weights into local _weights (14 runs, 466 entries). Copied partial
+Phase-2 artifacts into results/v2/ (benchmark_hf_eager_bitnet.json,
+benchmark_hf_eager_qwen_4bit.json, phase2.log, escape_a1.json). README status
+and local stop_state updated. Resume: start supervisor (L4; restore weights/
+JSON; skips B1/B2) or directly push code + rerun phase2_runner --stage all
+(skips eager benchmark JSONs, reruns compile with E99 fix, llamacpp base,
+gap, escape); re-provision llama.cpp after session termination; then Phase-3.
