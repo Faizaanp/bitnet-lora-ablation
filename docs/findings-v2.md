@@ -1221,3 +1221,12 @@ Qwen_4bit_seed42 full-dev started on checkpoint_epoch2 (best epoch of
 69/81/79). Summary + per-example results copied locally; consistency checker
 passes for the three BitNet rows. Watcher for Qwen seed42 / B2 completion
 armed.
+
+
+### 8.40 Stage E Qwen seed42 full-dev (2026-12-21 20:14)
+
+qwen_4bit_seed42 full-dev (checkpoint_epoch2): EX 63.44% (656/1034), EM 41.10%
+(425/1034), 0 timeouts, 0 db_missing, eval_time 4168.7s (1.16h), peak 2.27 GB.
+Stage E 4/6 complete. Qwen leads BitNet by ~28 pp full-dev (63.44 vs BitNet
+mean 35.14), matching the zero-shot base gap (51.74 vs 20.6) and selection
+curves. Watcher armed for qwen_4bit_seed123 summary / B2 completion.
