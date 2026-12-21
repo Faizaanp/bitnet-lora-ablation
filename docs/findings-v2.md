@@ -1282,3 +1282,15 @@ BitNet HF (5.00 GB) and start the 200-prompt hf_eager_bitnet benchmark.
 Stage-F note: stats_pair_best_qwen.json originally compared bitnet seed123
 vs qwen seed42 (seed42 per-example missing on fresh runtime); corrected via
 tools/all_seed_stats.py --pair_out; all 6 per-example files now on both ends.
+
+
+### 8.44 Phase-2 progress + hf_compile double-compile fix (E99, 2026-12-21 18:17 UTC)
+
+Phase-2 live progress: hf_eager_bitnet 31.3 min -> benchmark_hf_eager_bitnet.json;
+hf_compile_bitnet FAILED in 0.2 min: load_model(engine="compile") already
+returned an OptimizedModule and run_hf_path compiled it a second time ->
+AttributeError: 'function' object has no attribute 'generate'. Fixed
+benchmark_engines main to load eager and let run_hf_path compile once
+(E99); rerun only missing compile artifact via phase2_runner --stage engines
+after the current run finishes. hf_eager_qwen 13.8 min -> artifact;
+llamacpp_bitnet base benchmark running (~203 prompts, CPU, started 18:02 UTC).

@@ -584,9 +584,13 @@ def main(argv=None):
     else:
         # Lazy: model download / CUDA only on the benchmark host.
         from evaluate_spider import load_model
+        # E99: load eager here; run_hf_path applies torch.compile once for
+        # engine=="compile". load_model(engine="compile") already compiles,
+        # and compiling the resulting OptimizedModule again returns a
+        # function without .generate (AttributeError observed 18:02 UTC).
         engine = "compile" if args.path == "hf_compile" else "eager"
         model, tokenizer = load_model(
-            args.checkpoint_dir, args.model_type, engine=engine
+            args.checkpoint_dir, args.model_type, engine="eager"
         )
         energy = _measure_energy(
             lambda: run_hf_path(model, tokenizer, wanted, engine=engine,
