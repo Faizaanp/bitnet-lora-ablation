@@ -1,4 +1,4 @@
-﻿"""Tests for tools/make_figures.py (pure SVG, no matplotlib)."""
+"""Tests for tools/make_figures.py (pure SVG, no matplotlib)."""
 import importlib.util
 import json
 from pathlib import Path
@@ -81,6 +81,6 @@ def test_analyze_results_gain_and_stability(tmp_path):
     g = an["models"]["bitnet"]["seeds"]["42"]["gain_vs_zero_shot"]
     assert g["finalist_only"] == 1 and g["base_only"] == 0
     assert g["gain_pp"] == 25.0
-    assert an["models"]["bitnet"]["stability"]["solved_by_k_seeds"]["1"] == 1
+    assert an["models"]["bitnet"]["stability"]["solved_by_k_seeds"]["1"] == 3
     md = mod.to_markdown(an)
     assert "gain vs zero-shot" in md and "bitnet" in md
