@@ -393,6 +393,14 @@ def stage_escape(p):
             FAILED.append("escape A1: no base model dir (provision BF16)")
     if os.path.isfile(a1_path):
         a1 = json.load(open(a1_path, encoding="utf-8"))
+        # Backfill derived flip stats if the artifact predates E97 fields.
+        tot_e = a1.get("total_entries") or 0
+        if "changed_fraction" not in a1 and tot_e:
+            a1["changed_fraction"] = a1.get("changed_entries", 0) / tot_e
+        if "layers_with_any_change" not in a1:
+            a1["layers_with_any_change"] = (
+                int(a1.get("n_layers") or 0)
+                - int(a1.get("layers_equal_base") or 0))
         if a1.get("exact_collapse"):
             zs = os.path.join(RES, "b2", "zero_shot_bitnet",
                               "eval_results_dev.json")
