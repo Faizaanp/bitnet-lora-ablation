@@ -52,9 +52,10 @@ def table_rank_sweep(selection):
     """
     rows = [r for r in selection.get("rows", []) if r.get("modules") == "all"]
     rows.sort(key=lambda r: r.get("rank", 0))
+    headers = ["rank", "curve best EX", "Stage-A re-eval EX", "re-eval EM",
+               "best epoch", "n", "run"]
     if not rows:
-        return _table(["rank", "val EX", "val EM", "best epoch", "n", "run"],
-                      [_pending_row(6)])
+        return _table(headers, [_pending_row(len(headers))])
     body = []
     flagged = []
     for r in rows:
@@ -63,10 +64,16 @@ def table_rank_sweep(selection):
             mark = " †"
             flagged.append(r)
         body.append([f"r={r['rank']}" + mark,
+                     _fmt(r.get("selection_score", r.get("val_ex")), 1, "%"),
                      _fmt(r.get("val_ex"), 1, "%"),
                      _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"),
                      r.get("n"), r.get("run")])
-    table = _table(["rank", "val EX", "val EM", "best epoch", "n", "run"], body)
+    table = _table(headers, body)
+    table += ("\n\n_Selection basis is the B1 per-epoch curve best EX "
+              "(`selection_score`, locked n=100 sample); the Stage-A column is "
+              "the standalone re-evaluation of the surviving checkpoint "
+              "(harness variance is visible where the two disagree). Rows "
+              "measured on a substitute checkpoint are daggered below._")
     if flagged:
         names = ", ".join(f"`{r.get('run')}` ({r.get('checkpoint')})"
                           for r in flagged)
@@ -224,11 +231,14 @@ def table_module_sweep(selection):
             and r.get("rank") == MODULE_SWEEP_ANCHOR_RANK]
     order = {"all": 0, "attn": 1, "mlp": 2}
     rows.sort(key=lambda r: order.get(r.get("modules"), 9))
-    headers = ["target modules", "rank", "val EX", "val EM", "best epoch", "n", "run"]
+    headers = ["target modules", "rank", "curve best EX", "Stage-A re-eval EX",
+               "re-eval EM", "best epoch", "n", "run"]
     if not rows:
         return _table(headers, [_pending_row(len(headers))])
     body = [[r.get("modules") + (" †" if r.get("matches_best_epoch") is False else ""),
-             f"r={r.get('rank')}", _fmt(r.get("val_ex"), 1, "%"),
+             f"r={r.get('rank')}",
+             _fmt(r.get("selection_score", r.get("val_ex")), 1, "%"),
+             _fmt(r.get("val_ex"), 1, "%"),
              _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"), r.get("n"),
              r.get("run")]
             for r in rows]
@@ -252,12 +262,16 @@ def table_lr_sweep(selection):
         except (TypeError, ValueError):
             return 9.9
     rows.sort(key=key)
+    headers = ["learning rate", "curve best EX", "Stage-A re-eval EX",
+               "re-eval EM", "best epoch", "n"]
+    if not rows:
+        return _table(headers, [_pending_row(len(headers))])
     body = [[_fmt(r.get("lr")) + (" †" if r.get("matches_best_epoch") is False else ""),
+             _fmt(r.get("selection_score", r.get("val_ex")), 1, "%"),
              _fmt(r.get("val_ex"), 1, "%"),
              _fmt(r.get("val_em"), 1, "%"), r.get("best_epoch"), r.get("n")]
             for r in rows]
-    return _table(["learning rate", "val EX", "val EM", "best epoch", "n"], body) \
-        + _dagger_note(rows)
+    return _table(headers, body) + _dagger_note(rows)
 
 
 def table_finalists(aggregate):

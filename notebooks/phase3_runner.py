@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Phase-3 orchestrator (Contribution B): multi-task transfer of the recipe.
 
-Spec §9: is "rank 4 / attention-only / lr 1e-4" a property of ternary models, or
-an artifact of Text-to-SQL? Two tasks, both models, identical discipline.
+Spec §9: does the ternary LoRA recipe transfer to other structured tasks, or
+is it an artifact of Text-to-SQL? Two tasks, both models, identical discipline.
 
 Stages
-  data    build CoNLL-2003-as-JSON and Banking77 sets (src/prepare_tasks.py)
-  train   mini-grid rank {4,16} x modules {attn,all} at lr 1e-4, seed 42,
-          for each (task, model); plus winner seeds {123,456}
-  eval    extraction: entity-level F1 (exact span+type); classification: accuracy
+  data      build CoNLL-2003-as-JSON and Banking77 sets (src/prepare_tasks.py)
+  train     mini-grid rank {4,16} x modules {attn,all} at lr 1e-4, seed 42,
+            for each (task, model)
+  eval-val  score seed-42 grid configs on the task validation split (selection)
+  winners   train the val-selected winner configs with seeds 123/456
+  eval-test score winner configs (seeds 42/123/456) on the test split
+  extraction: entity-level micro F1; classification: accuracy
 
 Guards (same lessons as Phase-2)
   * refuses to run while any training/eval process is active — GPU contention
@@ -233,8 +236,12 @@ def stage_train(limit=None):
 
 
 def winner_configs():
-    """Per (task, model): the seed-42 grid config with the best task metric."""
-    res = os.path.join(RES, "phase3_metrics.json")
+    """Per (task, model): the seed-42 grid config with the best VALIDATION metric.
+
+    Reads phase3_val_metrics.json (validation split, seed-42 subset). Test
+    metrics are never used for selection.
+    """
+    res = os.path.join(RES, "phase3_val_metrics.json")
     if not os.path.isfile(res):
         return {}
     metric_key = {"extraction": "entity_f1", "classification": "accuracy"}
@@ -287,14 +294,46 @@ def parse_run_label(label):
         return None
 
 
-def stage_eval(max_examples=200):
-    """Score finished task runs with the task's own metric (E47).
+def _select_examples(rows, max_examples, seed=42):
+    """Deterministic seed-locked subset of task rows for eval."""
+    import random
+    if not max_examples or max_examples >= len(rows):
+        return rows
+    rng = random.Random(int(seed))
+    idx = sorted(rng.sample(range(len(rows)), int(max_examples)))
+    return [rows[i] for i in idx]
 
-    Previously this wrote ``"status": "trained (eval requires the generation
-    harness)"`` -- sixteen training jobs produced adapters and zero task
-    numbers, so contribution B was unanswerable while looking done. This
-    generates on the held-out task test split and scores with the same
-    functions the data builder defines.
+
+def _task_examples(task, split, max_examples):
+    """Rows for selection (val split from task_splits) or final test split."""
+    if split == "val":
+        path = os.path.join(DATA, "task_splits", task, "spider_val.jsonl")
+    else:
+        path = os.path.join(DATA, TASKS[task]["test"])
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    rows = [json.loads(line) for line in open(path, encoding="utf-8")
+            if line.strip()]
+    return _select_examples(rows, max_examples, seed=42)
+
+
+def _run_matches_winner(label, task, model, winners):
+    """True when this run's (rank, mods) is the val-selected winner config."""
+    w = winners.get(f"{task}/{model}")
+    if not w:
+        return False
+    parsed = parse_run_label(label) or {}
+    return (parsed.get("rank") == w.get("rank")
+            and parsed.get("mods") == w.get("mods"))
+
+
+def stage_eval(max_examples=None, split="test"):
+    """Score task runs on the task's own metric (E47), split-disciplined.
+
+    Selection uses the task validation split (spider_val.jsonl from
+    task_splits, seed-42 subset) for the seed-42 grid; the test split is
+    scored only for the val-selected winner configurations (seeds 42/123/456)
+    so model/config selection never peeks at test metrics.
     """
     import importlib.util
     spec = importlib.util.spec_from_file_location(
@@ -302,6 +341,9 @@ def stage_eval(max_examples=200):
     pt = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pt)
     os.makedirs(RES, exist_ok=True)
+    if max_examples is None:
+        max_examples = 100 if split == "val" else 200
+    winners = winner_configs() if split == "test" else {}
 
     rows = []
     model = tokenizer = None
@@ -313,7 +355,17 @@ def stage_eval(max_examples=200):
         task = label.split("_", 1)[0]
         if task not in TASKS or not os.path.isfile(os.path.join(out, "metrics.json")):
             continue
-        summary_path = os.path.join(RES, f"{label}_task_eval.json")
+        parsed = parse_run_label(label) or {}
+        model_type = ("bitnet" if label.split("_")[1] == "bitnet"
+                      else "qwen_4bit")
+        if split == "val" and parsed.get("seed") != 42:
+            continue
+        if split == "test" and not _run_matches_winner(
+                label, task, parsed.get("model"), winners):
+            continue
+        summary_name = (f"{label}_task_eval.json" if split == "test"
+                        else f"{label}_task_eval_val.json")
+        summary_path = os.path.join(RES, summary_name)
         if os.path.isfile(summary_path):
             rows.append(json.load(open(summary_path)))
             continue
@@ -322,12 +374,8 @@ def stage_eval(max_examples=200):
         if ckpt is None:
             FAILED.append(f"{label}: no usable checkpoint for eval")
             continue
-        parsed = parse_run_label(label) or {}
-        model_type = "bitnet" if label.split("_")[1] == "bitnet" else "qwen_4bit"
         if loaded_for != (model_type, ckpt):
-            # E84: free the previous model before loading the next one; 16
-            # checkpoints evaluated in one process would otherwise accumulate
-            # GPU memory until OOM.
+            # E84: free the previous model before loading the next one.
             if model is not None:
                 del model
                 model = tokenizer = None
@@ -341,10 +389,13 @@ def stage_eval(max_examples=200):
             model, tokenizer = _load_eval_model(ckpt, model_type)
             loaded_for = (model_type, ckpt)
 
-        test_file = os.path.join(DATA, TASKS[task]["test"])
-        examples = [json.loads(line) for line in open(test_file, encoding="utf-8")]
-        examples = examples[:max_examples]
-        labels = sorted({e["gold"] for e in examples}) if task == "classification" else None
+        try:
+            examples = _task_examples(task, split, max_examples)
+        except FileNotFoundError as exc:
+            FAILED.append(f"{label}: missing eval data {exc}")
+            continue
+        labels = (sorted({e["gold"] for e in examples})
+                  if task == "classification" else None)
 
         gold_pairs, ext_gold, ext_pred = [], [], []
         for ex in examples:
@@ -354,30 +405,31 @@ def stage_eval(max_examples=200):
                 ext_pred.append(pt.parse_extraction_prediction(generated))
             else:
                 gold_pairs.append((ex["gold"],
-                                   pt.parse_classification_prediction(generated, labels)))
+                                   pt.parse_classification_prediction(
+                                       generated, labels)))
 
         if task == "extraction":
-            # E84: micro, not per-sentence macro (all-O sentences have f1=0 by
-            # construction, so macro understated a perfect model).
             metric = pt.entity_micro_prf(ext_gold, ext_pred)
         else:
             metric = pt.classification_accuracy(gold_pairs)
 
         row = {"run": label, "task": task, "checkpoint": ckpt,
-               "n_examples": len(examples),
+               "split": split, "n_examples": len(examples),
                "model": parsed.get("model"), "rank": parsed.get("rank"),
                "mods": parsed.get("mods"), "seed": parsed.get("seed"),
                **metric}
         with open(summary_path, "w") as f:
             json.dump(row, f, indent=2)
         rows.append(row)
-        log(f"[eval] {label}: {json.dumps(metric)}")
+        log(f"[eval:{split}] {label}: {json.dumps(metric)}")
 
-    with open(os.path.join(RES, "phase3_metrics.json"), "w") as f:
+    out_name = ("phase3_metrics.json" if split == "test"
+                else "phase3_val_metrics.json")
+    with open(os.path.join(RES, out_name), "w") as f:
         json.dump(rows, f, indent=2)
     if not rows:
-        FAILED.append("phase3: no run produced task metrics")
-    log(f"phase3: {len(rows)} run(s) scored -> {RES}/phase3_metrics.json")
+        FAILED.append(f"phase3: no run produced {split} task metrics")
+    log(f"phase3: {len(rows)} run(s) scored ({split}) -> {RES}/{out_name}")
 
 
 def _load_eval_model(checkpoint_dir, model_type):
@@ -412,7 +464,8 @@ def main():
         sys.argv = [sys.argv[0]] + shlex.split(os.environ["ARGS"])
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
-                    choices=["plan", "data", "train", "eval", "winners", "all"])
+                    choices=["plan", "data", "train", "eval-val",
+                             "eval-test", "eval", "winners", "all"])
     ap.add_argument("--limit", type=int, default=None,
                     help="stop after N training jobs (smoke testing)")
     ap.add_argument("--force", action="store_true")
@@ -433,13 +486,13 @@ def main():
             return 1
     if args.stage in ("train", "all"):
         stage_train(limit=args.limit)
-    if args.stage in ("eval", "all"):
-        stage_eval()
+    if args.stage in ("eval-val", "all"):
+        stage_eval(split="val")
     if args.stage in ("winners", "all"):
         stage_winners()
-        if args.stage == "all":
-            # score the seed-123/456 winners just trained
-            stage_eval()
+    if args.stage in ("eval", "eval-test", "all"):
+        # seed-123/456 winners + seed-42 winner evaluated on the test split
+        stage_eval(split="test")
     if FAILED:
         log("\n[failed] " + "; ".join(FAILED))
         return 1

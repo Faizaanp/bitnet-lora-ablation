@@ -224,7 +224,7 @@ class TestPhase3EvalAndWinners:
 
     def test_winner_configs_picks_best_per_task_and_model(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p3, "RES", str(tmp_path))
-        (tmp_path / "phase3_metrics.json").write_text(json.dumps([
+        (tmp_path / "phase3_val_metrics.json").write_text(json.dumps([
             {"task": "extraction", "model": "bitnet", "seed": 42, "rank": 4,
              "mods": "attn", "run": "a", "entity_f1": 0.5},
             {"task": "extraction", "model": "bitnet", "seed": 42, "rank": 16,
@@ -242,4 +242,31 @@ class TestPhase3EvalAndWinners:
 
     def test_winner_configs_empty_without_metrics(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p3, "RES", str(tmp_path))
+        assert p3.winner_configs() == {}
+
+
+class TestSplitDiscipline:
+    def test_select_examples_is_deterministic_and_bounded(self):
+        rows = [{"i": i} for i in range(100)]
+        a = p3._select_examples(rows, 20, seed=42)
+        b = p3._select_examples(rows, 20, seed=42)
+        assert [r["i"] for r in a] == [r["i"] for r in b]
+        assert len(a) == 20
+        assert p3._select_examples(rows, 0) is rows
+
+    def test_run_matches_winner_only_for_selected_config(self):
+        winners = {"extraction/bitnet": {"rank": 16, "mods": "all"}}
+        assert p3._run_matches_winner(
+            "extraction_bitnet_r16_all_seed42", "extraction", "bitnet", winners)
+        assert not p3._run_matches_winner(
+            "extraction_bitnet_r4_attn_seed42", "extraction", "bitnet", winners)
+        assert not p3._run_matches_winner(
+            "extraction_qwen_4bit_r16_all_seed42", "extraction", "qwen_4bit",
+            winners)
+
+    def test_winner_configs_ignores_test_metrics(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p3, "RES", str(tmp_path))
+        (tmp_path / "phase3_metrics.json").write_text(json.dumps([
+            {"task": "extraction", "model": "bitnet", "seed": 42, "rank": 4,
+             "mods": "attn", "run": "a", "entity_f1": 0.9}]))
         assert p3.winner_configs() == {}

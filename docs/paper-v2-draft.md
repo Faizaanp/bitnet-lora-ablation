@@ -105,10 +105,12 @@ baseline on identical hardware.
   `transformers` (verified on 5.21–5.24); the exact snapshot revision is
   recorded in every run's `metrics.json`.
 - **Qwen2.5-3B, NF4 4-bit** (`bitsandbytes`, double quantization): the matched
-  baseline. It uses the spec's canonical Qwen recipe (r = 4, attention-only,
-  lr = 2e-4, α = 8) rather than copying the selected BitNet configuration,
-  because the comparison is "best BitNet vs the standard Qwen LoRA recipe";
-  data, splits, decoding and evaluation are identical.
+  baseline. "Matched" means identical data, splits, decoding and evaluation
+  statistics; the LoRA recipe differs by design: Qwen uses the spec's canonical
+  recipe (r = 4, attention-only, lr = 2e-4, α = 8) while BitNet uses the
+  sweep-selected winner (r = 32, all modules, lr = 1e-4), so the tuning
+  asymmetry favours BitNet. Effective batch is 8 for both (BitNet micro-batch
+  1 × grad-accum 8; Qwen micro-batch 2 × grad-accum 4).
 
 ### 3.2 Data and splits
 
@@ -155,7 +157,10 @@ validation EX on the locked sample (protocol recorded in
 
 Execution Accuracy (EX) is primary: predicted and gold SQL are executed on the
 same SQLite database and result sets compared, with a 5-second wall-clock
-guard; timeouts are a separate category, never silently scored as incorrect.
+guard. Execution timeouts are recorded separately (`ex_timeout`) and never
+silently counted as correct (they score zero in paired vectors); every reported
+finalist evaluation had zero `ex_timeouts` and zero `db_missing`. Generation
+timeouts (120 s) yield an empty prediction, recorded in the per-example results.
 Exact Match (EM) is secondary and compares normalized SQL with **case-sensitive
 string literals**. Component scores exclude clauses absent from both queries
 (vacuously-true clauses previously inflated clause accuracy to ~99%).
@@ -201,9 +206,10 @@ one-line compatibility patch to the converter (`BitNet.modify_tensors` must
 not ternary-quantize LoRA tensors) and greedy decoding (`--temp 0 --seed 42`);
 both are recorded in the artifact and findings log. (A4) adapter quantization to
 int8/int4. All escape paths are compared on the same seed-42 300-example
-Spider dev subset (`escape_paths.json`, manifest + SHA-256); A1 is exact by
-construction (the re-quantized merged weights equal the unadapted base
-ternary weights, so its accuracy equals the zero-shot base on those rows).
+Spider dev subset (`escape_paths.json`, manifest + SHA-256); A1 is predicted
+analytically to collapse exactly (margin < 1 in the r4 adapter), and the
+finalist-adapter flip count (`changed_entries == 0`) is measured in Phase-2
+before A1 is reported as exact.
 
 ## 4. Results
 
@@ -220,11 +226,11 @@ ternary weights, so its accuracy equals the zero-shot base on those rows).
 | B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | complete (all, attn, mlp) |
 | B1 LR sweep | `results/v2/b1_running_curves.json` | 100 | 42 | complete (four LRs) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | complete for the r4 adapter |
-| Escape paths A1–A4 | `results/v2/escape_paths.json` | 300 (seed-42 subset) | 42 | PENDING (Phase-2 tooling ready, E91) |
-| Finalists, full dev | — | 1034 | {42,123,456} | PENDING (needs B2) |
+| Escape paths A1–A4 | `results/v2/escape_paths.json` | 300 (seed-42 subset) | 42 | PENDING (Phase-2 tooling + A3 patch ready, E91/E92) |
+| Finalists, full dev | `results/v2/b2/<label>/eval_summary_dev.json` | 1034 | {42,123,456} | **2/6 complete** (BitNet seed42 35.49% EX; seed123 35.11% EX; 4 pending) |
 | Engine matrix, energy | — | 200 prompts | 42 | PENDING (needs Phase-2) |
 | Multi-task transfer | — | task test splits | 42 | PENDING (needs Phase-3) |
-| Paired statistics | — | 1034 | — | PENDING (needs B3) |
+| Paired statistics | — | 1034 | 3 seed-matched pairs | PENDING (needs Stage F + `tools/all_seed_stats.py`) |
 
 Selection numbers come from the locked 100-example validation sample
 (`val_sample_100.jsonl`, seed 42, `stratified: false`). They are selection
@@ -241,15 +247,16 @@ from full Spider dev (n = 1034) with three seeds.
 | 32 | 41.0 | — | **52.0** | **52.0 (3)** | 3.02* | 165.1 MB |
 
 All eleven evaluations that ran scored 100 examples with zero EX timeouts and
-zero missing databases. Best-epoch EX is monotone in rank — 40.0 < 48.0 < 50.0 <
-52.0 — and so is the epoch-1 ordering (32.0 < 36.0 < 38.0 < 41.0). v1 reported
-the opposite (r4 29.0% > r8 23.0%) and concluded that larger adapters overfit the
-ternary manifold; at this scale every larger rank beats r4 at every scored epoch, so
-that conclusion does not survive. Three cautions keep it preliminary: the whole
-sweep is one seed at n = 100; the adjacent-rank gaps are 2 points, which is a
-single example and a half on a 100-example sample; and r16's and r32's
-advantages appear only at the final epoch while r4 and r8 peak at epoch 2, so
-the gain looks late rather than broad.
+zero missing databases. Best-epoch EX on the B1 curve is monotone in rank —
+40.0 < 48.0 < 50.0 < 52.0 — and so is the epoch-1 ordering (32.0 < 36.0 < 38.0
+< 41.0). v1 reported the opposite (r4 29.0% > r8 23.0%) and concluded that
+larger adapters overfit the ternary manifold; at this scale every larger rank
+beats r4 at every scored epoch, so that conclusion is not supported under the
+v2 selection protocol (magnitudes remain harness-sensitive; see below). Three
+cautions keep it preliminary: the whole sweep is one seed at n = 100; adjacent
+rank gaps are 2 points (two examples on the 100-example sample); and r16's and
+r32's advantages appear only at the final epoch while r4 and r8 peak at epoch
+2, so the gain looks late rather than broad.
 
 Two provenance notes belong with the table. r16 was resumed from
 `checkpoint-300` after a runtime stop, so its 4.62 h excludes the discarded
@@ -261,12 +268,18 @@ resume plus ~1.24 h before it, and is marked as estimated in the artifact.
 
 The numbers in this table are B1's own per-epoch evaluations, i.e. each value
 was produced by the model as it existed at that step. The later selection pass
-re-evaluates each run from whatever adapter survived, which is not always the
-best epoch: for r4 and r8 the epoch-level saves were lost with a reclaimed
-runtime (Limitation 6), so their re-evaluated rows carry a † and name the
-checkpoint used. Where the two disagree, this table is the measurement of the
-model that was actually selected at the time, and the re-evaluation is reported
-as a lower bound on a surviving substitute.
+re-evaluates each run from whatever adapter survived; Table 1 reports both
+columns side by side (curve best EX = selection basis; Stage-A re-eval EX =
+standalone re-evaluation). Where the two disagree, the pre-registered
+selection basis is the B1 curve: r32 wins on the curve (52.0 vs r16 50.0) while
+r16 wins on the standalone re-evaluation (55.0 vs r32 49.0). Both r16 and r32
+were evaluated from their exact epoch-3 adapters, so this is harness variance
+on identical checkpoints, not a checkpoint substitution; the ranking sensitivity
+is reported explicitly and an exploratory r16 full-dev evaluation is the
+cheapest way to settle it. For r4 and r8 the epoch-level saves were lost with a
+reclaimed runtime (Limitation 6), so their re-evaluated rows carry a † and name
+the surviving substitute checkpoint used; those two rows are not directly
+comparable to the exact-epoch rows.
 
 The module and learning-rate ablations are anchored at rank 4 by design: the
 module rows (`r4/all`, `r4/attn`, `r4/mlp`) vary one factor at a time, and
@@ -342,9 +355,10 @@ Full-dev accuracy, seed variance, paired significance, the engine matrix
 (including the llama.cpp TQ2_0 path), energy per prompt, the A1-A4 escape-path
 matrix, and multi-task blueprint transfer all remain **PENDING**; their tables
 in `docs/tables/` say so explicitly rather than carrying placeholder numbers.
-Selection-sample curves show Qwen LoRA ahead of BitNet LoRA (Qwen 69-82 vs
-BitNet 48-57 across finalist epochs); full-dev three-seed means and paired
-tests decide whether that gap holds and are not pre-empted here. The
+Selection-sample curves show Qwen LoRA ahead of BitNet LoRA (all-epoch ranges
+69-82 vs 41-57; best-epoch 79-82 vs 51-57 across finalist seeds); full-dev
+three-seed means and paired tests decide whether that gap holds and are not
+pre-empted here. The
 deployment framing is deliberately outcome-neutral: Qwen's accuracy advantage
 (if confirmed) and BitNet's memory/engine trade-offs are both results of the
 audit, and the adapter-kernel gap (Section 4.3) is independent of which model
@@ -354,7 +368,7 @@ only if adapter->GGUF conversion is verified (the converter compatibility
 patch is documented in findings E92), otherwise A3 is marked
 unavailable and the deployment limitation is stated in Section 5.
 
-Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
+Regenerate: `python tools/make_paper_tables.py` (tables 1-9 from artifacts),
 `python tools/build_zip.py` (runtime snapshot).
 
 ## 5. Limitations
@@ -417,9 +431,10 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
    subset**, not all possible deployment strategies; in particular it does not
    evaluate a ternary-native adapter merged into the ternary base, which is a
    different research direction (ternary-aware adapters such as BitLoRA-style
-   constrained deltas are future work). A1 collapse is exact (merged weights
-   equal the base ternary weights); A2/A4 are evaluated on the same seed-locked
-   rows and A3 is feasibility-gated as noted above.
+   constrained deltas are future work). A1 collapse is predicted analytically
+   for the r4 adapter and is confirmed only after the finalist flip-count
+   artifact reports `changed_entries == 0`; A2/A4 are evaluated on the same
+   seed-locked rows and A3 is feasibility-gated as noted above.
 
 **Threats to validity specific to this study:**
 
@@ -450,6 +465,55 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1-7 from artifacts),
 Code, protocol and tests are in this repository. `tools/setup_runtime.sh`
 provisions a fresh runtime idempotently; `tools/supervisor.py` runs the study
 unattended and survives runtime reclamation by mirroring checkpoints locally
-and restoring them before `--resume`. Test suite: 343 tests covering masking
+and restoring them before `--resume`. Test suite: 348 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
 parsers and the ablation→finalist handoff policy.
+
+## 7. Conclusion (draft — full-dev and Phase-2/3 numbers pending)
+
+The completed blocks support three claims. First, on the locked selection
+sample the v2 sweep reverses v1's rank and module conclusions: best-epoch EX
+rises monotonically with rank (r4 40.0 < r8 48.0 < r16 50.0 < r32 52.0),
+all-modules beats both single-module arms at rank 4 (40.0 vs 34.0 MLP and 26.0
+attention), and learning rate is monotone at the r4-attn anchor (5e-5 18.0 <
+1e-4 26.0 < 2e-4 37.0 < 5e-4 49.0). The ranking of r16 vs r32 is
+harness-sensitive (curve r32 > r16; standalone re-eval r16 > r32) and is
+reported with both columns. Second, LoRA adaptation works on the ternary base:
+full-dev EX rises from the 20.60% zero-shot BitNet baseline to 35.49% (seed 42)
+and 35.11% (seed 123), while Qwen2.5-3B NF4 starts higher (51.74% zero-shot)
+and remains stronger on the selection curves — the base-model gap, not an
+adaptation failure, dominates the accuracy comparison. Third, the
+adapter–kernel gap is structural: for the r4 adapter every one of 210 layers
+collapses under ternary re-quantization (margins 0.0065–0.0630 of the rounding
+boundary), so a continuous LoRA adapter cannot be naively merged into a
+ternary checkpoint; deployment requires runtime LoRA (A3, feasible after a
+one-line converter compatibility patch) or leaving the ternary format (A2).
+Full three-seed full-dev means, paired tests, the A1–A4 escape-path frontier,
+the engine/energy matrix and multi-task transfer are pending completion of the
+remaining GPU runs; those numbers, not the selection curves, are the paper's
+headline results.
+
+## References
+
+1. T. Yu et al., "Spider: A Large-Scale Human-Labeled Dataset for Complex and
+   Cross-Domain Semantic Parsing and Text-to-SQL Task," EMNLP 2018.
+2. E. J. Hu et al., "LoRA: Low-Rank Adaptation of Large Language Models,"
+   ICLR 2022.
+3. T. Dettmers et al., "QLoRA: Efficient Finetuning of Quantized LLMs,"
+   NeurIPS 2023.
+4. S. Ma et al., "The Era of 1-bit LLMs: All Large Language Models are in 1.58
+   Bits," arXiv:2402.17764, 2024.
+5. B. Wang et al., "RAT-SQL: Relation-Aware Schema Encoding and Linking for
+   Text-to-SQL Parsers," ACL 2020.
+6. J. Guo et al., "Towards Complex Text-to-SQL in Cross-Domain Database with
+   Intermediate Representation," ACL 2019.
+7. V. Kelkar et al., "PICARD: Parsing Incrementally for Constrained
+   Auto-Regressive Decoding from Language Models," EMNLP 2020.
+8. E. Frantar et al., "GPTQ: Accurate Post-Training Quantization for Generative
+   Pre-trained Transformers," ICLR 2023.
+9. J. Lin et al., "AWQ: Activation-aware Weight Quantization for LLM
+   Compression and Acceleration," MLSys 2024.
+10. T. Dettmers et al., "LLM.int8(): 8-bit Matrix Multiplication for
+    Transformers at Scale," NeurIPS 2022.
+11. S. Mangrulkar et al., "PEFT: State-of-the-art Parameter-Efficient
+    Fine-Tuning methods," Hugging Face library (software).

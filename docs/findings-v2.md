@@ -1132,3 +1132,32 @@ Ingested into local _weights (14 runs, 491 entries). Session terminated:
 untracked; history rewritten to drop old large results blobs (new main
 b8a504d, pushed to origin) with results summary in README; local results
 files (42,959) remain on disk.
+
+
+### 8.34 P0 fixes from improvement review (E93, 2026-12-21 afternoon)
+
+- P0-3: Tables 1-3 now show dual columns: B1 curve best EX (selection basis)
+  and standalone Stage-A re-eval EX; r16-vs-r32 harness sensitivity stated in
+  text (r32 wins curve 52 vs 50; r16 wins re-eval 55 vs 49; both exact epoch-3
+  adapters). Paper arithmetic/wording fixed (2 pp = 2 examples; lower-bound
+  claim removed; r4/r8 dagger note clarified).
+- P0-8: paper §3.1 clarifies "matched" Qwen baseline = same data/decoding/
+  stats while BitNet got the sweep-selected recipe (tuning asymmetry favours
+  BitNet); timeout wording aligned with code; test count 348; §4.1 status row
+  updated (Stage E 2/6 complete, escape paths E91/E92 pending); added draft
+  Conclusion and References sections; §4.5 range convention fixed (all-epoch
+  41-57 vs 69-82, best-epoch 51-57 vs 79-82).
+- P0-4: paper no longer claims A1 "exact by construction"; A1 exactness is
+  pending the finalist flip-count artifact (a1_exact_collapse).
+- P0-9: Phase-3 design fixed before running: seed-42 grid configs are selected
+  on the task VALIDATION split (task_splits/<task>/spider_val.jsonl, seed-42
+  100-example subset, phase3_val_metrics.json); winner_configs reads val
+  metrics only; test split (seed-42 200-example subset) is scored only for
+  val-selected winner configs across seeds 42/123/456; new CLI stages
+  eval-val / eval-test, --stage all orders data->train->eval-val->winners->
+  eval-test. Tests updated (TestSplitDiscipline).
+- P0-2: src/stats.py paired_bootstrap now emits 95% CI; hierarchical all-seed
+  bootstrap + all_seed_stats + tools/all_seed_stats.py added.
+- P0-5/6/7: llama.cpp benchmark greedy (--temp 0 --seed 42) + fixed-length
+  caveat; A3 per-example timeout/rc handling; Table 6 CPU memory n/a; Table 9
+  A3/A4 measurement caveats. Tests: 351+ passing (see final count).
