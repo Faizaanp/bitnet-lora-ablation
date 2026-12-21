@@ -1171,3 +1171,12 @@ _lr panels), fig2_finalist_curves.svg (6 finalist seed curves, r32 epoch-2
 gap visible), fig3_adapter_gap.svg (210 per-layer margins vs collapse
 threshold). Test in tests/test_make_figures.py. Figures are tracked; source
 artifacts stay local under results/v2/.
+
+
+### 8.36 Consistency checker (E95, 2026-12-21)
+
+tools/check_paper_consistency.py validates: Stage E summaries (n=1034, 0
+timeouts/missing DBs, checkpoint basename equals eval_history best epoch),
+seed_aggregate mean/std vs recomputed summary values, stats_pairs_all has 3
+seeds + CIs, and (--strict) no PENDING in docs/tables. Test added; current
+local artifacts pass (rc=0).
