@@ -1161,3 +1161,13 @@ files (42,959) remain on disk.
 - P0-5/6/7: llama.cpp benchmark greedy (--temp 0 --seed 42) + fixed-length
   caveat; A3 per-example timeout/rc handling; Table 6 CPU memory n/a; Table 9
   A3/A4 measurement caveats. Tests: 351+ passing (see final count).
+
+
+### 8.35 Dependency-free figures added (E94, 2026-12-21)
+
+tools/make_figures.py emits pure-SVG figures from local artifacts (no
+matplotlib in the venv): docs/figures/fig1_b1_rank_curves.svg (+ _modules,
+_lr panels), fig2_finalist_curves.svg (6 finalist seed curves, r32 epoch-2
+gap visible), fig3_adapter_gap.svg (210 per-layer margins vs collapse
+threshold). Test in tests/test_make_figures.py. Figures are tracked; source
+artifacts stay local under results/v2/.
