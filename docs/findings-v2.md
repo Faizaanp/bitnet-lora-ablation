@@ -1266,3 +1266,19 @@ the intended seed42 pair via tools/all_seed_stats.py --pair_out:
 All 6 eval_results_dev.json now local. Table 4/5 generated; analysis_summary
 updated; consistency checker passes; paper abstract/4.1/4.5/4.6/conclusion and
 README updated. Phase-2 provisioning started 22:34 (llama.cpp building).
+
+
+### 8.43 Phase-2 launched; ARGS env leak and orphan eval cleanup (E98, 2026-12-21)
+
+After B2 DONE stage=all, the b2_pipeline process lingered (python shutdown)
+and an orphan evaluate_spider (PID 126901) kept using 2.6 GB GPU; killed after
+verifying qwen456 summary/results complete. Phase-2 provisioning finished
+17:13 UTC; orphan killed, GPU 0 MiB/0%. First detached phase2_runner launch
+printed only PLAN and exited: the Colab kernel still exported
+ARGS="--stage plan" from the earlier preflight `colab exec --env`, and
+phase2_runner honours ARGS over argv. Relaunched with ARGS removed from env
+(Popen env copy minus ARGS); verified phase2_runner + benchmark_engines load
+BitNet HF (5.00 GB) and start the 200-prompt hf_eager_bitnet benchmark.
+Stage-F note: stats_pair_best_qwen.json originally compared bitnet seed123
+vs qwen seed42 (seed42 per-example missing on fresh runtime); corrected via
+tools/all_seed_stats.py --pair_out; all 6 per-example files now on both ends.
