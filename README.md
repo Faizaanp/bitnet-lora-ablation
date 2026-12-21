@@ -34,7 +34,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage B selection (`results/v2/selection.json`) | **complete** — winner `r32/all lr 1e-4` (selection_score 52.0) |
 | B2 Stage C zero-shot full-dev baselines | **complete** |
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
-| B2 Stage E full-dev evals (n=1034, 6 finalists) | **2/6 complete** (BitNet seed42, seed123); remaining 4 pending |
+| B2 Stage E full-dev evals (n=1034, 6 finalists) | **3/6 complete** (BitNet seeds 42, 123, 456); remaining 3 Qwen pending |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | pending (after Stage E) |
 | Phase-2 engine matrix + adapter gap + A1–A4 escape paths | pending (tooling ready; A3 converter patch verified) |
 | Phase-3 multi-task transfer | pending |
@@ -86,8 +86,7 @@ come only from full Spider dev (n=1034) with three seeds and paired tests.
 | BitNet r32/all seed 42 | `checkpoint_epoch3` | **35.49%** (367) | 22.82% (236) | 0 / 0 |
 | BitNet r32/all seed 123 | `checkpoint_epoch2` | **35.11%** (363) | 22.73% (235) | 0 / 0 |
 
-BitNet seed456 and all three Qwen full-dev evals remain to be run (Stage E
-paused at the user's request on 2026-12-21 01:05; restart via supervisor/B2).
+BitNet finalists are complete (mean 35.14% EX); the three Qwen full-dev evals (seeds 42/123/456) are running (Qwen seed42 on checkpoint_epoch2). Stage E resumes automatically via supervisor/B2.
 Qwen full-dev finalist numbers and the paired significance tests are pending.
 
 ### Adapter–kernel gap (r4 analytic; B2-finalist r32 repeat pending)

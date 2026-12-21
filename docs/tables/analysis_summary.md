@@ -6,7 +6,8 @@
 |---|---:|---:|---:|---:|---|---|
 | 42 | 1034 | 35.49% | 22.82% | 0 | 14.89 pp | 250 / 96 |
 | 123 | 1034 | 35.11% | 22.73% | 0 | 14.51 pp | 245 / 95 |
+| 456 | 1034 | 34.82% | 22.15% | 0 | 14.22 pp | 247 / 100 |
 
-Seed stability: solved by k seeds {'1': 100, '2': 315}; oracle any-seed EX 40.14%
+Seed stability: solved by k seeds {'1': 83, '2': 73, '3': 287}; oracle any-seed EX 42.84%
 
 Structural strata (seed 42): join n=412 EX=17.0%, group_by n=277 EX=37.5%, order_by n=241 EX=43.1%, having n=79 EX=29.1%, set_op n=82 EX=9.8%, subquery n=83 EX=14.5%

@@ -1208,3 +1208,16 @@ phase2_runner stage_escape (auto-runs when exact_collapse is false). Paper
 4.3/4.5/Limitations and README updated to state the measured flip count and
 pending A1 empirical result. Updated escape_paths.py/phase2_runner.py/
 make_paper_tables.py pushed to runtime.
+
+
+### 8.39 Stage E BitNet finalists complete: seed456 full-dev (2026-12-21 18:54)
+
+bitnet_best_all_r32_1e-4_seed456 full-dev (checkpoint_epoch3): EX 34.82%
+(360/1034), EM 22.15% (229/1034), 0 timeouts, 0 db_missing, eval_time
+12818.2s, peak 5.17 GB. All three BitNet finalists: seed42 35.49/22.82,
+seed123 35.11/22.73, seed456 34.82/22.15 -> mean EX 35.14, sd 0.34 (very
+stable across seeds); improvement over 20.6% zero-shot base ~+14.5 pp.
+Qwen_4bit_seed42 full-dev started on checkpoint_epoch2 (best epoch of
+69/81/79). Summary + per-example results copied locally; consistency checker
+passes for the three BitNet rows. Watcher for Qwen seed42 / B2 completion
+armed.
