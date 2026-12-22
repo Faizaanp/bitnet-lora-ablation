@@ -1326,3 +1326,15 @@ and local stop_state updated. Resume: start supervisor (L4; restore weights/
 JSON; skips B1/B2) or directly push code + rerun phase2_runner --stage all
 (skips eager benchmark JSONs, reruns compile with E99 fix, llamacpp base,
 gap, escape); re-provision llama.cpp after session termination; then Phase-3.
+
+
+### 8.46 L4 capacity outage stopped work 2026-12-22 23:00
+
+After the 00:56 stop, Phase-2 resume was blocked all day by Colab L4 capacity:
+27 allocation attempts (22 in the 3-min loop 15:45-17:43; backoff loop 30/60
+min) all returned HTTP 503. Per user instruction, one final attempt ran at
+22:35 and the allocator stopped at 23:00 without a GPU
+(results/v2/alloc_status.txt: STOPPED_NO_GPU at 23:00; no L4 allocated;
+resume tomorrow). Zero sessions, 0.00 CU/h, balance 348.96 CU; no local
+workers. All Phase-2 inputs staged locally (zip, needed_adapters.tgz, two
+eager benchmark JSONs + escape_a1.json); repo clean at 495b05f.
