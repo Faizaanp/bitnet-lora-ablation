@@ -98,6 +98,8 @@ def plan():
         "data_ready": have_data,
         "n_jobs_seed42": len(jobs),
         "n_winner_seed_jobs": len(TASKS) * len(MODELS) * len(WINNER_SEEDS),
+        "n_zero_shot_jobs": len(TASKS) * len(MODELS),
+        "zero_shot_jobs": [f"{t}/{m}" for t in TASKS for m in MODELS],
         "jobs_preview": jobs[:6],
         "out_dir": RES,
         "blocked_by_training": training_active(),
@@ -343,11 +345,6 @@ def stage_eval(max_examples=None, split="test"):
     scored only for the val-selected winner configurations (seeds 42/123/456)
     so model/config selection never peeks at test metrics.
     """
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "prepare_tasks", os.path.join(REPO, "src", "prepare_tasks.py"))
-    pt = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pt)
     os.makedirs(RES, exist_ok=True)
     if max_examples is None:
         max_examples = 100 if split == "val" else 200
@@ -402,31 +399,19 @@ def stage_eval(max_examples=None, split="test"):
         except FileNotFoundError as exc:
             FAILED.append(f"{label}: missing eval data {exc}")
             continue
-        labels = (sorted({e["gold"] for e in examples})
-                  if task == "classification" else None)
 
-        gold_pairs, ext_gold, ext_pred = [], [], []
-        for ex in examples:
-            generated = _generate(model, tokenizer, model_type, ex["prompt"])
-            if task == "extraction":
-                ext_gold.append(json.loads(ex["gold"]).get("entities", []))
-                ext_pred.append(pt.parse_extraction_prediction(generated))
-            else:
-                gold_pairs.append((ex["gold"],
-                                   pt.parse_classification_prediction(
-                                       generated, labels)))
-
-        if task == "extraction":
-            metric = pt.entity_micro_prf(ext_gold, ext_pred)
-        else:
-            metric = pt.classification_accuracy(gold_pairs)
+        metric, records = _score_examples(
+            task, model, tokenizer, model_type, examples)
 
         row = {"run": label, "task": task, "checkpoint": ckpt,
                "split": split, "n_examples": len(examples),
                "model": parsed.get("model"), "rank": parsed.get("rank"),
                "mods": parsed.get("mods"), "seed": parsed.get("seed"),
                **metric}
-        with open(summary_path, "w") as f:
+        results_path = summary_path[:-5] + "_results.json"
+        with open(results_path, "w", encoding="utf-8") as f:
+            json.dump(records, f, indent=2)
+        with open(summary_path, "w", encoding="utf-8") as f:
             json.dump(row, f, indent=2)
         rows.append(row)
         log(f"[eval:{split}] {label}: {json.dumps(metric)}")
@@ -440,28 +425,176 @@ def stage_eval(max_examples=None, split="test"):
     log(f"phase3: {len(rows)} run(s) scored ({split}) -> {RES}/{out_name}")
 
 
-def _load_eval_model(checkpoint_dir, model_type):
+def _import_prepare_tasks():
+    import importlib.util
+    src = os.path.join(REPO, "src", "prepare_tasks.py")
+    for cand in (src,
+                 os.path.join(_HERE, "..", "src", "prepare_tasks.py"),
+                 os.path.join(_HERE, "src", "prepare_tasks.py")):
+        if os.path.isfile(cand):
+            src = os.path.abspath(cand)
+            break
+    spec = importlib.util.spec_from_file_location("prepare_tasks", src)
+    pt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pt)
+    return pt
+
+
+def _score_examples(task, model, tokenizer, model_type, examples):
+    """Generate and score one task evaluation, returning (metric, records).
+
+    Records keep per-example gold/pred/raw generations so failure-mode
+    analysis and paired tests do not require re-running the GPU.
+    """
+    pt = _import_prepare_tasks()
+    labels = (sorted({e["gold"] for e in examples})
+              if task == "classification" else None)
+    gold_pairs, ext_gold, ext_pred, records = [], [], [], []
+    for i, ex in enumerate(examples):
+        generated = _generate(model, tokenizer, model_type, ex["prompt"],
+                              task=task)
+        if task == "extraction":
+            gold_ents = json.loads(ex["gold"]).get("entities", [])
+            pred_ents = pt.parse_extraction_prediction(generated)
+            ext_gold.append(gold_ents)
+            ext_pred.append(pred_ents)
+            records.append({"idx": i, "input": ex.get("input_text"),
+                            "gold": gold_ents, "pred": pred_ents,
+                            "generated": generated, "parse_ok":
+                                pred_ents is not None})
+        else:
+            pred = pt.parse_classification_prediction(generated, labels)
+            gold_pairs.append((ex["gold"], pred))
+            records.append({"idx": i, "input": ex.get("input_text"),
+                            "gold": ex["gold"], "pred": pred,
+                            "generated": generated,
+                            "parse_ok": pred is not None})
+    if task == "extraction":
+        metric = pt.entity_micro_prf(ext_gold, ext_pred)
+    else:
+        metric = pt.classification_accuracy(gold_pairs)
+    return metric, records
+
+
+def stage_zero_shot(max_examples=None):
+    """Zero-shot base task baselines for the adaptation-delta table.
+
+    Evaluated on the same task test split (seed-42 200-example subset) as the
+    fine-tuned winners; never used for config selection.
+    """
+    import gc
+    os.makedirs(RES, exist_ok=True)
+    if max_examples is None:
+        max_examples = 200
+    rows = []
+    model = tokenizer = None
+    for task in TASKS:
+        try:
+            examples = _task_examples(task, "test", max_examples)
+        except FileNotFoundError as exc:
+            FAILED.append(f"zero-shot {task}: missing eval data {exc}")
+            continue
+        for model_type in ("bitnet", "qwen_4bit"):
+            name = f"phase3_zero_shot_{task}_{model_type}.json"
+            summary_path = os.path.join(RES, name)
+            results_path = summary_path[:-5] + "_results.json"
+            if os.path.isfile(summary_path):
+                rows.append(json.load(open(summary_path)))
+                continue
+            if model is not None:
+                del model
+                model = tokenizer = None
+                gc.collect()
+                try:
+                    import torch
+                    torch.cuda.empty_cache()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                model, tokenizer = _load_eval_model(
+                    "", model_type, zero_shot=True)
+                metric, records = _score_examples(
+                    task, model, tokenizer, model_type, examples)
+            except Exception as exc:  # noqa: BLE001
+                FAILED.append(f"zero-shot {task}/{model_type}: "
+                              f"{type(exc).__name__}: {exc}")
+                model = tokenizer = None
+                continue
+            row = {"run": f"{task}_{model_type}_zero_shot", "task": task,
+                   "model": model_type, "zero_shot": True, "split": "test",
+                   "checkpoint": None, "rank": None, "mods": None,
+                   "seed": None, "n_examples": len(examples), **metric}
+            with open(results_path, "w", encoding="utf-8") as f:
+                json.dump(records, f, indent=2)
+            with open(summary_path, "w", encoding="utf-8") as f:
+                json.dump(row, f, indent=2)
+            rows.append(row)
+            log(f"[zero-shot] {task}/{model_type}: {json.dumps(metric)}")
+    with open(os.path.join(RES, "phase3_zero_shot.json"), "w",
+              encoding="utf-8") as f:
+        json.dump(rows, f, indent=2)
+    if not rows:
+        FAILED.append("phase3: no zero-shot task metrics produced")
+    log(f"phase3: {len(rows)} zero-shot run(s) scored -> "
+        f"{RES}/phase3_zero_shot.json")
+
+
+def _load_eval_model(checkpoint_dir, model_type, zero_shot=False):
     """Lazy import so --stage plan/train never pays for torch."""
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "evaluate_spider", os.path.join(REPO, "src", "evaluate_spider.py"))
     ev = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ev)
-    return ev.load_model(checkpoint_dir, model_type, engine="eager")
+    base_dir = None
+    if zero_shot and model_type == "bitnet" and os.path.isdir(
+            "/content/bitnet_bf16"):
+        base_dir = "/content/bitnet_bf16"
+    return ev.load_model(checkpoint_dir, model_type, zero_shot=zero_shot,
+                         engine="eager", base_model_dir=base_dir)
 
 
-def _generate(model, tokenizer, model_type, prompt, max_new_tokens=64):
+def _make_stop_criteria(tokenizer, prompt_len, task):
+    """Stop generation at the task's first structural boundary (spec §9.3)."""
+    if task not in ("extraction", "classification"):
+        return None
+    try:
+        from transformers import StoppingCriteria, StoppingCriteriaList
+    except Exception:  # noqa: BLE001
+        return None
+
+    class _TaskStop(StoppingCriteria):
+        def __call__(self, input_ids, scores, **kwargs):
+            try:
+                text = tokenizer.decode(input_ids[0][prompt_len:],
+                                        skip_special_tokens=True)
+            except Exception:  # noqa: BLE001
+                return False
+            if task == "extraction":
+                return ("}" in text) or ("\n" in text) or ("###" in text)
+            return "\n" in text
+
+    return StoppingCriteriaList([_TaskStop()])
+
+
+def _generate(model, tokenizer, model_type, prompt, max_new_tokens=None,
+              task=None):
     import torch
+    if max_new_tokens is None:
+        max_new_tokens = {"extraction": 320, "classification": 32}.get(task, 64)
     enc = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=1024)
     enc = {k: v.to(model.device) for k, v in enc.items()}
     # E66: `pad_token_id or eos_token_id` treats pad id 0 as absent and would
     # pass eos instead; check for None explicitly.
     pad_id = (tokenizer.pad_token_id if tokenizer.pad_token_id is not None
               else tokenizer.eos_token_id)
+    gen_kw = {"max_new_tokens": max_new_tokens, "do_sample": False,
+              "num_beams": 1, "pad_token_id": pad_id}
+    stop = _make_stop_criteria(tokenizer, enc["input_ids"].shape[1], task)
+    if stop is not None:
+        gen_kw["stopping_criteria"] = stop
     with torch.no_grad():
-        out = model.generate(**enc, max_new_tokens=max_new_tokens,
-                             do_sample=False, num_beams=1,
-                             pad_token_id=pad_id)
+        out = model.generate(**enc, **gen_kw)
     new = out[0][enc["input_ids"].shape[1]:]
     return tokenizer.decode(new, skip_special_tokens=True)
 
@@ -473,7 +606,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", default="all",
                     choices=["plan", "data", "train", "eval-val",
-                             "eval-test", "eval", "winners", "all"])
+                             "eval-test", "eval", "winners", "zero-shot",
+                             "all"])
     ap.add_argument("--limit", type=int, default=None,
                     help="stop after N training jobs (smoke testing)")
     ap.add_argument("--force", action="store_true")
@@ -501,6 +635,8 @@ def main():
     if args.stage in ("eval", "eval-test", "all"):
         # seed-123/456 winners + seed-42 winner evaluated on the test split
         stage_eval(split="test")
+    if args.stage in ("zero-shot", "all"):
+        stage_zero_shot()
     if FAILED:
         log("\n[failed] " + "; ".join(FAILED))
         return 1

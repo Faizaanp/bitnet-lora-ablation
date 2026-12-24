@@ -1385,3 +1385,26 @@ Table 9 fix: A3 CPU path now renders peak memory as n/a (CPU) instead of
 PENDING, and the caption says A1 is exact only when exact_collapse is true
 (otherwise notes the r32 finalist is not bit-exact and shows the empirical
 merged row). Test suite 358 passing; paper test count updated.
+
+
+### 8.49 Phase-3 spec gaps closed (E103, 2026-12-24 14:47)
+
+Before Phase-3 launched, audited phase3_runner against spec section 9:
+- Spec 9.4 requires zero-shot base BitNet + Qwen 4-bit evals on the same task
+  prompts for the adaptation-delta table. Added `stage_zero_shot` (CLI
+  `--stage zero-shot`, included in `--stage all` after eval-test): evaluates
+  base models with no adapters on the seed-42 200-example task test subsets,
+  writes `phase3_zero_shot_{task}_{model}.json`, per-example results, and
+  `phase3_zero_shot.json`; never used for selection. Uses `/content/bitnet_bf16`
+  when present to avoid re-downloading the BitNet base.
+- Spec 9.3 requires generation stopping at first `}`/newline/`###`
+  (extraction) or newline (classification), with strict parsing. Added
+  `_make_stop_criteria` and task budgets (320/32 max new tokens) to `_generate`.
+- Spec 11 requires per-example predictions archived for every eval. Both
+  `stage_eval` and `stage_zero_shot` now write `*_results.json` next to each
+  summary (gold, prediction, raw generation, parse_ok) so failure-mode
+  analysis and paired tests need no re-run.
+Added 4 regression tests (task scoring extraction/classification, task budget +
+stop criteria, zero-shot writer). Full suite 362 passing; paper test count
+updated. Changes are local/committed; push phase3_runner.py + staged task data
+to the runtime once the CPU llama.cpp benchmark finishes to avoid timing noise.

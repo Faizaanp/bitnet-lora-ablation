@@ -214,6 +214,88 @@ class TestGenerationHarness:
 
         assert p3._generate(Model(), Tok(), "bitnet", "p") == "x"
 
+    def test_generate_uses_task_budget_and_stop_criteria(self, monkeypatch):
+        torch = pytest.importorskip("torch")
+        monkeypatch.setattr(p3, "_make_stop_criteria", lambda *a: "STOP")
+        seen = {}
+
+        class Tok:
+            pad_token_id = 0
+            eos_token_id = 1
+
+            def __call__(self, *a, **k):
+                return {"input_ids": torch.tensor([[5]])}
+
+            def decode(self, *a, **k):
+                return "x"
+
+        class Model:
+            device = "cpu"
+
+            def generate(self, **kw):
+                seen.update(kw)
+                return torch.tensor([[5, 9]])
+
+        p3._generate(Model(), Tok(), "bitnet", "p", task="extraction")
+        assert seen["max_new_tokens"] == 320
+        assert seen["stopping_criteria"] == "STOP"
+
+
+class TestTaskScoringAndZeroShot:
+    def test_score_examples_extraction_archives_records(self, monkeypatch):
+        answers = iter([
+            '{"entities": [{"type": "PER", "text": "Alice"}]}',
+            '{"entities": []}',
+        ])
+        monkeypatch.setattr(p3, "_generate", lambda *a, **k: next(answers))
+        examples = [
+            {"prompt": "p0", "input_text": "Alice ran",
+             "gold": json.dumps({"entities": [
+                 {"type": "PER", "text": "Alice"}]})},
+            {"prompt": "p1", "input_text": "nothing",
+             "gold": json.dumps({"entities": []})},
+        ]
+        metric, records = p3._score_examples(
+            "extraction", object(), object(), "bitnet", examples)
+        assert metric["entity_f1"] == 1.0 and metric["tp"] == 1
+        assert len(records) == 2 and all(r["parse_ok"] for r in records)
+        assert records[0]["pred"] == [{"type": "PER", "text": "Alice"}]
+
+    def test_score_examples_classification(self, monkeypatch):
+        monkeypatch.setattr(p3, "_generate",
+                            lambda *a, **k: "card_arrival\n")
+        examples = [{"prompt": "p", "input_text": "q",
+                     "gold": "card_arrival"}]
+        metric, records = p3._score_examples(
+            "classification", object(), object(), "qwen_4bit", examples)
+        assert metric["accuracy"] == 1.0
+        assert records[0]["pred"] == "card_arrival"
+
+    def test_zero_shot_writes_four_summaries_and_records(
+            self, tmp_path, monkeypatch):
+        monkeypatch.setattr(p3, "RES", str(tmp_path))
+        monkeypatch.setattr(p3, "FAILED", [])
+        monkeypatch.setattr(p3, "_task_examples", lambda t, s, n: [
+            {"prompt": "p", "input_text": "q",
+             "gold": "{\"entities\": []}" if t == "extraction"
+             else "card_arrival"}])
+        monkeypatch.setattr(p3, "_load_eval_model",
+                            lambda c, m, zero_shot=False: (object(), object()))
+        monkeypatch.setattr(p3, "_score_examples", lambda t, m, tok, mt, ex: (
+            {"entity_f1": 0.5} if t == "extraction" else {"accuracy": 0.25},
+            [{"idx": 0, "generated": "g"}]))
+        p3.stage_zero_shot(max_examples=1)
+        assert not p3.FAILED
+        rows = json.loads((tmp_path / "phase3_zero_shot.json").read_text())
+        assert len(rows) == 4
+        assert {r["task"] for r in rows} == {"extraction", "classification"}
+        assert {r["model"] for r in rows} == {"bitnet", "qwen_4bit"}
+        assert all(r["zero_shot"] is True for r in rows)
+        for name in ("extraction_bitnet", "extraction_qwen_4bit",
+                     "classification_bitnet", "classification_qwen_4bit"):
+            assert (tmp_path / f"phase3_zero_shot_{name}.json").is_file()
+            assert (tmp_path / f"phase3_zero_shot_{name}_results.json").is_file()
+
 
 class TestPhase3EvalAndWinners:
     def test_parse_run_label(self):
