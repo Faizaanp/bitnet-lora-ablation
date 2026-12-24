@@ -184,3 +184,61 @@ def test_a1_merge_bf16_changes_entries_and_copies_config(tmp_path):
     assert meta["changed_entries"] > 0
     assert (out / "config.json").is_file()
     assert (out / "model.safetensors").is_file()
+
+
+def test_a1_merge_materializes_weights_for_online_bitnet_quant(tmp_path):
+    """E105: online WeightQuant must reconstruct gamma*merged_s, not shrink."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("safetensors.torch")
+    from safetensors.torch import load_file, save_file
+    W = torch.tensor([[0.6, 0.0], [-0.6, 0.0]])
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    save_file({"model.layers.0.self_attn.q_proj.weight": W},
+              str(model_dir / "model.safetensors"))
+    (model_dir / "config.json").write_text("{}")
+    adapter_dir = tmp_path / "adapter"
+    adapter_dir.mkdir()
+    A = torch.eye(2)
+    B = torch.tensor([[-0.2, 0.0], [0.0, -0.2]])   # delta = B @ A, scaling 1
+    save_file({"base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": A,
+               "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": B},
+              str(adapter_dir / "adapter_model.safetensors"))
+    (adapter_dir / "adapter_config.json").write_text(json.dumps(
+        {"r": 2, "lora_alpha": 2, "target_modules": ["q_proj"]}))
+    out = tmp_path / "merged"
+    meta = ep.a1_merge_bf16(adapter_dir, model_dir, out)
+    assert meta["changed_entries"] == 1
+    t = load_file(str(out / "model.safetensors"))[
+        "model.layers.0.self_attn.q_proj.weight"].float()
+    gamma2 = float(t.abs().mean().item())
+    effective = torch.round(t / gamma2).clamp(-1.0, 1.0) * gamma2
+    expected = torch.tensor([[0.3, 0.0], [-0.3, -0.3]])
+    assert torch.allclose(effective, expected, atol=1e-5), (effective, t)
+
+
+def test_quantize_dense_base_to_ternary_only_touches_projections():
+    torch = pytest.importorskip("torch")
+    import torch.nn as nn
+
+    class Dummy(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.q_proj = nn.Linear(2, 2, bias=False)
+            self.other = nn.Linear(2, 2, bias=False)
+            self.lm_head = nn.Linear(2, 2, bias=False)
+
+    m = Dummy()
+    Wq = torch.tensor([[0.6, -0.3], [-0.6, 0.3]])
+    Wo = torch.tensor([[0.7, -0.2], [0.1, -0.4]])
+    with torch.no_grad():
+        m.q_proj.weight.copy_(Wq)
+        m.other.weight.copy_(Wo)
+        m.lm_head.weight.copy_(Wo.clone())
+    n = ep.quantize_dense_base_to_ternary(m)
+    assert n == 1
+    gamma = Wq.abs().mean()
+    expected = torch.round(Wq / gamma).clamp(-1, 1) * gamma
+    assert torch.allclose(m.q_proj.weight, expected)
+    assert torch.equal(m.other.weight, Wo)
+    assert torch.equal(m.lm_head.weight, Wo)

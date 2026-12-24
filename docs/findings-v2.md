@@ -1421,3 +1421,36 @@ phase3_val_metrics.json and renders PENDING when artifacts are absent; 5
 synthetic tests added. Full suite 367 passing; paper test count updated.
 
 Follow-up to E103: classification parsing now derives the full 77-label schema from the prompt (not only labels present in the test subset), so a valid predicted label is recorded accurately in per-example archives; accuracy semantics unchanged. Added regression test; suite 368 passing.
+
+
+### 8.51 Escape-path representation bugs found and fixed before re-run (E105, 2026-12-24 18:05)
+
+While Phase-2 ran on the web-adopted L4, A1 empirical eval completed with
+0/300 EX and every output collapsed to a repeated comma string. Root cause:
+BitNet HF config uses `quantization_config: bitnet online / AutoBitLinear`;
+forward runs WeightQuant(gamma=mean|W|, round(W/gamma))*gamma. a1_merge_bf16
+saved merged_s*gamma directly; online WeightQuant then recomputed
+gamma'=mean|merged_s|*gamma = nonzero_fraction*gamma and shrank effective
+weights by the nonzero fraction, collapsing generation. This was a harness
+representation bug, not the A1 result. Fix in src/escape_paths.py: scale the
+latent tensor by gamma/mean|merged_s| so online WeightQuant reconstructs
+exactly gamma*merged_s (regression test simulates WeightQuant). The bad v1
+artifacts (/content/merged_a1_best, /content/results/escape_a1_eval,
+escape_a1_merge.json) are kept untouched for provenance; v2 paths are used.
+
+Same review found A2 was also invalid: merge_bf16_adapter saved a config that
+still carried `quantization_config: bitnet online`, so evaluate_spider loaded
+it as AutoBitLinear ternary online instead of dense BF16; it also merged the
+LoRA delta into full-precision latent base weights rather than the dequantized
+ternary base. Fix: load dense BitNet with quantization_config cleared,
+reconstruct W_q = gamma*round(W/gamma) for the 210 projection matrices
+(gamma per tensor), attach/merge the PEFT adapter in BF16, save with
+quantization_config removed from config.json. v2 merged dirs
+(/content/merged_a1_best_v2, /content/merged_bf16_best_v2) + v2 metadata are
+used; phase2_runner --stage all will skip completed engines/gap and run the
+escape stage from A1 onward correctly.
+
+The invalid A2 eval was stopped at ~30/300 (~18:00) to avoid wasting ~2 h;
+all completed engine benchmarks, gap, A1 proof and local artifacts remain.
+A4 (fake-quantized adapter on online ternary base + runtime LoRA) and A3
+(llama.cpp TQ2_0 + LoRA GGUF) representations are unchanged and valid.

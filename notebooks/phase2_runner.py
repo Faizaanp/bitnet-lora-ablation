@@ -411,10 +411,14 @@ def stage_escape(p):
                 a1["subset_ex"] = None
                 FAILED.append("escape A1: zero-shot per-example results missing")
         else:
-            # Not bit-exact for the finalist adapter -> evaluate merged model
-            a1_dir = "/content/merged_a1_best"
-            a1_meta = os.path.join(RES, "escape_a1_merge.json")
-            a1_eval = os.path.join(RES, "escape_a1_eval")
+            # Not bit-exact for the finalist adapter -> evaluate merged model.
+            # E105: v2 paths avoid reusing the earlier materialization that saved
+            # merged_s*gamma directly; online WeightQuant rescaled it by the
+            # nonzero-symbol fraction, collapsing generation. Old v1 artifacts
+            # are kept untouched for provenance.
+            a1_dir = "/content/merged_a1_best_v2"
+            a1_meta = os.path.join(RES, "escape_a1_merge_v2.json")
+            a1_eval = os.path.join(RES, "escape_a1_eval_v2")
             a1_sum_path = os.path.join(a1_eval,
                                        "eval_summary_subset300.json")
             if not os.path.isfile(a1_meta):
@@ -452,9 +456,11 @@ def stage_escape(p):
         payload["paths"]["A1_naive_ternary_merge"] = a1
 
     # --- A2: dequantize-merge-recast (merged BF16) -------------------------
-    a2_meta = os.path.join(RES, "escape_a2_merge.json")
-    a2_dir = "/content/merged_bf16_best"
-    a2_eval = os.path.join(RES, "escape_a2")
+    # E105: v2 dirs + config without quantization_config (true dense BF16);
+    # v1 merged dir had quantization_config and ran online ternary instead.
+    a2_meta = os.path.join(RES, "escape_a2_merge_v2.json")
+    a2_dir = "/content/merged_bf16_best_v2"
+    a2_eval = os.path.join(RES, "escape_a2_eval_v2")
     a2_sum_path = os.path.join(a2_eval, "eval_summary_subset300.json")
     if not os.path.isfile(a2_sum_path):
         if not os.path.isfile(a2_meta):

@@ -251,7 +251,16 @@ def a1_merge_bf16(adapter_dir, model_dir, out_dir):
                         changed_total += int((merged_s != base_s).sum().item())
                         entries_total += int(W.numel())
                         layers += 1
-                        t = (merged_s * gamma).to(t.dtype)
+                        # AutoBitLinear(online) applies WeightQuant in forward:
+                        # gamma' = mean(|t|) then round(t/gamma')*gamma'. Naively
+                        # saving merged_s*gamma makes gamma' = gamma*mean(|s|),
+                        # shrinking effective weights by the nonzero-symbol
+                        # fraction (and collapsing generation). Scale the latent
+                        # tensor so mean(|t|)=gamma; WeightQuant then reconstructs
+                        # exactly gamma*merged_s.
+                        mean_s = float(merged_s.abs().mean().item())
+                        scale = (gamma / mean_s) if mean_s > 0 else 0.0
+                        t = (merged_s * scale).to(t.dtype)
                 tensors[name] = t.contiguous()
         save_file(tensors, str(out / Path(path).name), metadata=meta)
         del tensors
@@ -270,6 +279,8 @@ def a1_merge_bf16(adapter_dir, model_dir, out_dir):
         "changed_entries": changed_total,
         "changed_fraction": changed_total / entries_total if entries_total else 0.0,
         "exact_collapse": changed_total == 0,
+        "materialization": ("latent weights scaled so online WeightQuant "
+                            "reconstructs gamma*merged_s"),
         "note": "materialized naive ternary merge (BF16 container, ternary grid)",
     }
 
@@ -342,14 +353,55 @@ def apply_adapter_quantization(model, bits):
     return {"bits": int(bits), "n_tensors": n, "max_abs_error": max_abs}
 
 
-def merge_bf16_adapter(adapter_dir, base_model_id, out_dir):
-    """A2: dequantize-merge-recast — merge LoRA into BF16 base and save."""
+def quantize_dense_base_to_ternary(model):
+    """Reconstruct BitNet's online quantized base weights on a dense model.
+
+    The base checkpoint stores latent weights and the online BitNet quantizer
+    replaces the projections with AutoBitLinear: forward computes
+    ``gamma = mean(|W|)`` and ``gamma * round(clamp(W/gamma, -1, 1))``. For A2
+    we first dequantize that ternary base into a standard dense BF16 model,
+    then merge the LoRA delta without re-quantizing.
+    """
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    targets = ("q_proj", "k_proj", "v_proj", "o_proj",
+               "gate_proj", "up_proj", "down_proj")
+    n = 0
+    with torch.no_grad():
+        for name, module in model.named_modules():
+            if not isinstance(module, torch.nn.Linear):
+                continue
+            if not name.endswith(targets):
+                continue
+            W = module.weight.detach().float()
+            if W.numel() == 0:
+                continue
+            gamma = float(W.abs().mean().item())
+            if gamma <= 0:
+                continue
+            q = torch.round(W / gamma).clamp(-1.0, 1.0)
+            module.weight.copy_((q * gamma).to(module.weight.dtype))
+            n += 1
+    return n
+
+
+def merge_bf16_adapter(adapter_dir, base_model_id, out_dir):
+    """A2: dequantize ternary base -> BF16 dense, merge adapter, save dense.
+
+    The saved config has no ``quantization_config`` so loading it evaluates a
+    true dense BF16 BitNet (standard nn.Linear forward), not the online ternary
+    AutoBitLinear path. Adaptation survives; ternary/TQ2_0 eligibility is lost.
+    """
+    import torch
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
     from peft import PeftModel
 
+    cfg = AutoConfig.from_pretrained(base_model_id)
+    orig_qcfg = getattr(cfg, "quantization_config", None)
+    if hasattr(cfg, "quantization_config"):
+        cfg.quantization_config = None
     model = AutoModelForCausalLM.from_pretrained(
-        base_model_id, dtype=torch.bfloat16, device_map="auto")
+        base_model_id, config=cfg, dtype=torch.bfloat16, device_map="auto")
+    n_ternary = quantize_dense_base_to_ternary(model)
     tokenizer = AutoTokenizer.from_pretrained(base_model_id,
                                                fix_mistral_regex=True)
     model = PeftModel.from_pretrained(model, adapter_dir)
@@ -357,12 +409,24 @@ def merge_bf16_adapter(adapter_dir, base_model_id, out_dir):
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     merged.save_pretrained(out_dir, safe_serialization=True)
     tokenizer.save_pretrained(out_dir)
+    # Defensively strip quantization_config from the saved JSON so every loader
+    # treats this directory as the dense BF16 escape path.
+    cfg_path = os.path.join(out_dir, "config.json")
+    with open(cfg_path, encoding="utf-8") as f:
+        saved_cfg = json.load(f)
+    saved_cfg.pop("quantization_config", None)
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        json.dump(saved_cfg, f, indent=2)
     bytes_ = sum(f.stat().st_size for f in Path(out_dir).rglob("*")
                  if f.is_file())
     return {"path": "A2_dequant_merge_bf16", "adapter_dir": str(adapter_dir),
             "base_model_id": str(base_model_id), "merged_dir": str(out_dir),
-            "merged_bytes": bytes_,
-            "note": "BF16 merged weights; ternary/TQ2_0 eligibility lost"}
+            "merged_bytes": bytes_, "n_ternary_layers": n_ternary,
+            "base_quantization": ("gamma*round(W/gamma) per dense linear "
+                                  "reconstructed before LoRA merge"),
+            "base_quantization_config_present": orig_qcfg is not None,
+            "note": "BF16 dense weights (no quantization_config); ternary/"
+                    "TQ2_0 eligibility lost"}
 
 
 def parse_llamacpp_generation(stdout, prompt):
