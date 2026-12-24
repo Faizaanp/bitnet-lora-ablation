@@ -1408,3 +1408,14 @@ Added 4 regression tests (task scoring extraction/classification, task budget +
 stop criteria, zero-shot writer). Full suite 362 passing; paper test count
 updated. Changes are local/committed; push phase3_runner.py + staged task data
 to the runtime once the CPU llama.cpp benchmark finishes to avoid timing noise.
+
+
+### 8.50 Phase-3 reporting tool (E104, 2026-12-24 14:51)
+
+Added tools/phase3_report.py to generate Table 10 (multi-task transfer:
+val-selected winner per task/model, test mean/sd over seeds 42/123/456,
+zero-shot task baseline, adaptation delta) and Table 11 (extraction failure
+modes: JSON parse failure / type error / span-boundary error / other, from
+archived per-example records) into docs/tables/. It validates selection from
+phase3_val_metrics.json and renders PENDING when artifacts are absent; 5
+synthetic tests added. Full suite 367 passing; paper test count updated.
