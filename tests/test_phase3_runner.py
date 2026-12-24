@@ -222,6 +222,20 @@ class TestPhase3EvalAndWinners:
             "mods": "attn", "seed": 42}
         assert p3.parse_run_label("not_a_label") is None
 
+    def test_parse_run_label_handles_underscore_model(self):
+        assert p3.parse_run_label("extraction_qwen_4bit_r16_all_seed123") == {
+            "task": "extraction", "model": "qwen_4bit", "rank": 16,
+            "mods": "all", "seed": 123}
+
+    def test_run_matches_winner_parses_qwen_model(self):
+        winners = {"extraction/qwen_4bit": {"rank": 16, "mods": "all"}}
+        assert p3._run_matches_winner(
+            "extraction_qwen_4bit_r16_all_seed42", "extraction", "qwen_4bit",
+            winners)
+        assert not p3._run_matches_winner(
+            "extraction_qwen_4bit_r4_attn_seed42", "extraction", "qwen_4bit",
+            winners)
+
     def test_winner_configs_picks_best_per_task_and_model(self, tmp_path, monkeypatch):
         monkeypatch.setattr(p3, "RES", str(tmp_path))
         (tmp_path / "phase3_val_metrics.json").write_text(json.dumps([

@@ -28,6 +28,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -281,17 +282,24 @@ def stage_winners(seeds=WINNER_SEEDS):
             _run_task_job(task, model, w["rank"], w["mods"], seed)
 
 
+_RUN_LABEL_RE = re.compile(
+    r"^(?P<task>[a-z0-9]+)_(?P<model>.+?)_r(?P<rank>\d+)"
+    r"_(?P<mods>attn|all|mlp)_seed(?P<seed>\d+)$")
+
+
 def parse_run_label(label):
-    """'{task}_{model}_r{rank}_{mods}_seed{seed}' -> dict, or None."""
-    parts = label.split("_")
-    if len(parts) < 5:
+    """'{task}_{model}_r{rank}_{mods}_seed{seed}' -> dict, or None.
+
+    Model names contain underscores (e.g. ``qwen_4bit``), so splitting on
+    ``_`` breaks Qwen labels; use a regex anchored on the rank/mods/seed tail.
+    """
+    m = _RUN_LABEL_RE.match(label or "")
+    if not m:
         return None
-    try:
-        return {"task": parts[0], "model": parts[1],
-                "rank": int(parts[2].lstrip("r")), "mods": parts[3],
-                "seed": int(parts[4].lstrip("seed"))}
-    except ValueError:
-        return None
+    out = m.groupdict()
+    out["rank"] = int(out["rank"])
+    out["seed"] = int(out["seed"])
+    return out
 
 
 def _select_examples(rows, max_examples, seed=42):
