@@ -1566,3 +1566,6 @@ results; no merged dirs needed) and runs only A3 full 300 eval (~80 min) +
 and build Tables 6/9; then `phase3_runner --stage all` (val-selection -> winners
 -> test -> zero-shot), run tools/phase3_report.py, fill paper sections 4.3/4.6/
 4.7/Abstract/Conclusion, tests 370, strict consistency, commit/push.
+
+Post-termination accounting: session list empty, 0.00 CU/h, Active assignments 0, final balance 169.89 CU (170.11 at stop). Repo clean/pushed at 4fdaa5c.
+
