@@ -36,8 +36,8 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
-| Phase-2 engine matrix + adapter gap + A1–A4 escape paths | **partial**: `hf_eager_bitnet` & `hf_eager_qwen` benchmarks complete; `hf_compile` double-compile fixed (E99) and pending rerun; `llamacpp_bitnet` base benchmark + r32 gap + A1–A4 escape paths pending |
-| Phase-3 multi-task transfer | pending (val-selection design fixed) |
+| Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **stopped 2026-12-25 00:15** at user request: all 4 engine benchmarks (`hf_eager_bitnet`, `hf_compile_bitnet`, `hf_eager_qwen_4bit`, `llamacpp_bitnet` base) and r32 gap complete; A1 0/300 EX (corrected latent merge; genuine collapse), A1 ternary-grid variant 18.67%, A2 dense BF16 36.67%, A4 int8/int4 35.0%; A3 runtime-LoRA partial 80/300 (1.2% EX), full A3 eval + LoRA benchmark pending resume |
+| Phase-3 multi-task transfer | not run; data + val-selected orchestrator + report tool staged |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -110,24 +110,31 @@ Per-example structural strata, gain-over-zero-shot, and error counts are in
 GROUP BY 37.5 vs 52.0%, ORDER BY 43.1 vs 61.0%, HAVING 29.1 vs 51.9%,
 set-op 9.8 vs 39.0%, subquery 14.5 vs 44.6%).
 
-### Adapter–kernel gap (r4 analytic; B2-finalist r32 repeat pending)
+### Adapter–kernel gap and escape paths (measured 2026-12-24; A3 partial)
 
-Across 210 adapted projection matrices (γ = 2.1729, scaling α/r = 2.0):
-round-to-zero fraction **1.0000**, **210/210 layers collapse** under ternary
-re-quantization, margin max|ΔW|/(γ/2) **0.0065–0.0630**, mean ‖ΔW‖ 10.26.
-A naive merge into ternary weights returns the unadapted base for the r4
-adapter. For the stronger B2 finalist (r32/all), the measured flip count is
-60,858,422 / 2,084,044,800 entries changed (2.92%; all 210 layers have some
-changed entry, max |ΔW| 0.168), so A1 is not bit-exact there and its merged
-model will be evaluated empirically on the 300-example subset. A1–A4 escape
-paths are implemented (`src/escape_paths.py`, `phase2_runner --stage escape`)
-and will be measured in Phase-2.
+For the B2 finalist r32 adapter, γ = 2.1729 (scaling α/r = 2.0), **210/210
+layers collapse**, round-to-zero fraction **1.0000**, margins
+**0.0095–0.1469**, mean ‖ΔW‖ **19.2332**. The measured flip count is
+60,858,422 / 2,084,044,800 entries (2.92%; all 210 layers have some changed
+entry), so the naive latent merge is not bit-exact.
 
-**A3 runtime LoRA feasibility verified**: PEFT→GGUF conversion of the r32
-adapter works after a one-line converter compatibility patch
-(`tools/patch_qvac_lora_bitnet.py`; skip ternary-quantizing LoRA tensors),
-producing an 86.5 MB adapter GGUF that `llama-cli --lora` loads on the TQ2_0
-base. Full A3 300-example eval + benchmark pending Phase-2.
+On the seed-42 300-example dev subset (finalist reference **35.67% EX**):
+- **A1 latent merge + requant:** **0/300 EX** after correcting a materialization
+  bug (effective `γ·merged_s` verified under online quantization); this is a
+  genuine catastrophic collapse from the 2.92% symbol flips. The fixed-gamma
+  ternary-grid merge variant has 0 flips by the margin proof and equals
+  zero-shot base: **18.67% EX / 4.67% EM**.
+- **A2 dense BF16** (210 ternary base projections reconstructed, then LoRA
+  merged; `quantization_config` removed): **36.67% EX / 22.0% EM**, 4.98 GB.
+- **A4 adapter fake quantization:** int8 **35.0% EX / 23.33% EM** (0.755%
+  relative error); int4 **35.0% EX / 23.33% EM** (13.69% relative error).
+- **A3 runtime LoRA on TQ2_0:** adapter GGUF (420 tensors, α=64, rank 32) and
+  base TQ2_0 weights verified correct, but llama.cpp greedy generation diverges
+  from HF (partial eval stopped at 80/300, 1.2% EX). Full 300-example eval + LoRA
+  benchmark remain pending resume; `escape_paths.json`/Tables 6 & 9 pending.
+- Phase-2 stopped 2026-12-25 00:15 local; session terminated (0 sessions, 0.00
+  CU/h, balance 170.11 CU); bundles hash-verified and weights ingested. Resume
+  from `docs/findings-v2.md` §8.53.
 
 ## Repository layout
 
@@ -137,7 +144,7 @@ base. Full A3 300-example eval + benchmark pending Phase-2.
 ├── tools/             # runtime setup, supervisor, tables, stop-weight ingest,
 │                      #   converter patch, all-seed stats
 ├── docs/              # paper draft, findings log (E1–E92), specs, tables
-├── tests/             # 348 unit tests (CPU, no GPU/network)
+├── tests/             # 370 unit tests (CPU, no GPU/network)
 ├── results/           # local results/artifacts (gitignored; not pushed)
 └── archive/           # preserved v1 history
 ```

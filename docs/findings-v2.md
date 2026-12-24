@@ -1500,3 +1500,69 @@ seed 42; finalist reference 107/300 = 35.67% EX, EM 23.0%):
   + the 200-prompt LoRA benchmark for an honest Table 6/9 report. a3_eval_subset
   now passes stdin=DEVNULL explicitly and records max_new_tokens/ctx/threads/
   decoding provenance. Tests: escape_paths+phase2_runner 31 passing.
+
+
+### 8.53 Stop during Phase-2 on 2026-12-25 00:15 local (E107)
+
+Stopped at user request ("lets stop for today"). Local workers killed first
+(watchers/allocator already gone; local left 0). Remote stop started
+18:43:20Z, stop log 18:43:37Z: phase2_runner, phase3_runner, benchmark_engines,
+llama-cli, escape_paths, evaluate_spider, adapter_gap, trainers all killed;
+left counts 0 for every pattern. GPU idle; session terminated via
+`colab stop -s bitnet`: no active sessions, 0.00 CU/h, Active assignments 0,
+balance 170.11 CU. Stop artifacts/log local under
+results/v2/_download/20261225/ and stop_state_20261225.json (and
+b1_running_curves.json stop_state updated).
+
+Bundles verified sha256 on both ends:
+  all_weights_20261225.tgz  169,583,155 B  sha256 be1ee5187b19528a92318cacedaa94677b1826179fb344f66becd33445215eb2
+  artifacts_20261225.tgz        224,377 B  sha256 5a617e095ec1d06d5535b5ff9b6d7a0c2a8432964b736fbde461b03413fbfaf3
+Weights ingested into local _weights: 2 runs / 16 entries (existing 14-run
+Dec22 _weights retained). Artifacts tar (31 entries) extracted to
+results/v2/_download/20261225/artifacts_extracted; root json/log files and
+escape_* dirs copied into results/v2/ (matching local copies overwritten;
+remote b2 not overwritten). A1/A2/A4 summaries, v2 merge JSONs, engine
+benchmarks, r32 adapter_gap and phase2.log are now local/authoritative.
+
+State at stop:
+- B1/B2 COMPLETE as before (BitNet 35.14+/-0.34% EX, Qwen 64.44+/-1.34% EX;
+  all-seed delta -29.30 pp CI [-32.11,-26.43], p<1e-4).
+- Phase-2 engine benchmarks all 4 complete: hf_eager_bitnet, hf_compile_bitnet
+  (E99 fixed), hf_eager_qwen_4bit, llamacpp_bitnet base. r32 adapter-gap
+  complete (210/210 layers collapse, gamma 2.1729, margins 0.0095-0.1469,
+  rounding_fraction 1.0, mean delta norm 19.2332, max|dW| 0.1469).
+- Escape subset n=300 (manifest seed42; finalist reference 107/300 = 35.67% EX,
+  EM 23.0%):
+  * A1 latent merge + requant, corrected v2 representation: 0/300 EX / 0 EM.
+    Weight probe confirms gamma*merged_s reconstruction within BF16 rounding
+    (max diff 0.00123); outputs comma-repeat to 256 tokens. Genuine collapse
+    from 60,858,422 / 2,084,044,800 (2.92%) symbol flips.
+  * A1 fixed-gamma ternary-grid variant (E105/E106): 0 flips by margin<1 proof;
+    equals zero-shot base subset 56/300 = 18.67% EX, 14/300 = 4.67% EM.
+  * A2 dense BF16: 110/300 = 36.67% EX, 66/300 = 22.0% EM, 15.5 min, 4.98 GB.
+  * A4 int8: 105/300 = 35.0% EX, 70/300 = 23.33% EM, eval 4051.3s, 5.17 GB,
+    relative adapter error 0.755%, 43.25 MB.
+  * A4 int4: 105/300 = 35.0% EX, 70/300 = 23.33% EM, eval 3988.8s, 5.17 GB,
+    relative adapter error 13.69%, 21.63 MB.
+  * A3 runtime LoRA TQ2_0: partial 80/300, 1/80 = 1.25% EX (1.2% at 80) when
+    stopped. No escape_a3_runtime_lora.json, no escape_paths.json, no
+    benchmark_llamacpp_bitnet_lora.json. Diagnostics E106: adapter GGUF 420
+    tensors/alpha64/rank32 values match HF A/B; base TQ2_0 matches HF online Wq
+    sign 100% max diff <0.001; LoRA applied (correct SQL prefix then repeats);
+    low score is llama.cpp TQ2_0 greedy/runtime behavior, not parser or conversion.
+- Phase-3 NOT run; val-selected orchestrator + zero-shot baselines + stop
+  criteria + per-example archives + reporting tool (Tables 10-11) committed;
+  task data staged local results/v2/phase3_data_staging (5000/1000 extraction,
+  5000/1000 classification, 77 labels).
+
+Resume path: allocate L4 (CLI 503 workaround tools/adopt_web_session.py; web
+session adoption if needed), setup_runtime, restore adapters (2 needed runs
+from local _weights) and Phase-2 artifacts (results tar), upload staged Phase3
+data, re-run tools/provision_llamacpp.sh (~10 min: llama-cli, bitnet_bf16,
+TQ2_0 GGUF, converter patch), push latest code. Then `phase2_runner --stage all`
+skips all completed engines/gap/A1/A2/A4 (A1/A2 eval summaries exist in restored
+results; no merged dirs needed) and runs only A3 full 300 eval (~80 min) +
+200-prompt LoRA benchmark (~67 min), writes escape_paths.json. Then copy local
+and build Tables 6/9; then `phase3_runner --stage all` (val-selection -> winners
+-> test -> zero-shot), run tools/phase3_report.py, fill paper sections 4.3/4.6/
+4.7/Abstract/Conclusion, tests 370, strict consistency, commit/push.
