@@ -1338,3 +1338,23 @@ min) all returned HTTP 503. Per user instruction, one final attempt ran at
 resume tomorrow). Zero sessions, 0.00 CU/h, balance 348.96 CU; no local
 workers. All Phase-2 inputs staged locally (zip, needed_adapters.tgz, two
 eager benchmark JSONs + escape_a1.json); repo clean at 495b05f.
+
+
+### 8.47 Web-allocated L4 adopted into CLI; Phase-2 restarted (E101, 2026-12-24 13:16)
+
+L4 CLI allocation stayed HTTP 503 on Dec 24 (plus all Dec 22 attempts); T4
+allocated in 4s and CPU in 3s. Web search (google-colab-cli issues #282/#273)
+confirmed a known bug: POST /tun/m/assign returns 503 for L4/A100/G4 while
+the Colab web UI allocates fine on the same account. Workaround implemented:
+tools/adopt_web_session.py uses colab_cli's Client.list_assignments() (server
+`runtimeProxyInfo` token/url/expiry) and writes the server assignment into
+~/.config/colab-cli/sessions.json as session `bitnet`. After the user opened
+an L4 in the Colab web UI (assignment gpu-l4-s-ass1c0-14hrgannibn4s), the
+adoption succeeded and `colab exec -s bitnet` verified an NVIDIA L4 23034 MiB
+fresh runtime (hostname 1d495e720d1b, 236 GB free). Allocator loop killed.
+Setup runtime completed 07:53 UTC; adapters tarball extracted to /content/runs
+(bitnet_r32_all_lr1e4/checkpoint_epoch3, qwen_4bit_seed42/checkpoint_epoch2);
+partial artifacts (2 eager benchmarks, escape_a1.json, seed42 per-example)
+pushed to /content/results; provision_llamacpp.sh launched niced (PID 4105).
+Run with system Python (C:\Python313\python.exe) because colab_cli is not in
+the .venv. Keep the web tab open/minimized while using the adopted runtime.
