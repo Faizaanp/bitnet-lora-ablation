@@ -271,6 +271,13 @@ class TestTaskScoringAndZeroShot:
         assert metric["accuracy"] == 1.0
         assert records[0]["pred"] == "card_arrival"
 
+    def test_classification_labels_from_prompt_schema(self):
+        examples = [{"prompt": "### Task: x\n\n### Schema:\nOne of: "
+                             "card_arrival, lost_card, top_up\n\n### Input:\nq",
+                     "gold": "card_arrival"}]
+        labels = p3._classification_labels(examples)
+        assert labels == ["card_arrival", "lost_card", "top_up"]
+
     def test_zero_shot_writes_four_summaries_and_records(
             self, tmp_path, monkeypatch):
         monkeypatch.setattr(p3, "RES", str(tmp_path))

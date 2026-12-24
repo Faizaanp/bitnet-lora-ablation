@@ -1419,3 +1419,5 @@ modes: JSON parse failure / type error / span-boundary error / other, from
 archived per-example records) into docs/tables/. It validates selection from
 phase3_val_metrics.json and renders PENDING when artifacts are absent; 5
 synthetic tests added. Full suite 367 passing; paper test count updated.
+
+Follow-up to E103: classification parsing now derives the full 77-label schema from the prompt (not only labels present in the test subset), so a valid predicted label is recorded accurately in per-example archives; accuracy semantics unchanged. Added regression test; suite 368 passing.

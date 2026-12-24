@@ -440,6 +440,18 @@ def _import_prepare_tasks():
     return pt
 
 
+def _classification_labels(examples):
+    """All 77 labels from the prompt schema, falling back to gold labels."""
+    if examples:
+        m = re.search(r"### Schema:\nOne of: (.+?)\n\n### Input:",
+                      examples[0].get("prompt", ""), re.S)
+        if m:
+            labels = [x.strip() for x in m.group(1).split(",") if x.strip()]
+            if labels:
+                return labels
+    return sorted({e["gold"] for e in examples})
+
+
 def _score_examples(task, model, tokenizer, model_type, examples):
     """Generate and score one task evaluation, returning (metric, records).
 
@@ -447,7 +459,7 @@ def _score_examples(task, model, tokenizer, model_type, examples):
     analysis and paired tests do not require re-running the GPU.
     """
     pt = _import_prepare_tasks()
-    labels = (sorted({e["gold"] for e in examples})
+    labels = (_classification_labels(examples)
               if task == "classification" else None)
     gold_pairs, ext_gold, ext_pred, records = [], [], [], []
     for i, ex in enumerate(examples):
