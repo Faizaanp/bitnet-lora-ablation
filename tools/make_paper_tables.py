@@ -346,8 +346,15 @@ def table_engine_matrix(benchmarks):
     for path, data in sorted(benchmarks.items()):
         s = (data or {}).get("summary", {})
         mem = (s.get("peak_memory_gb") or {}).get("mean")
+        cpu = bool(str(path).startswith("llamacpp")
+                   or str(s.get("energy_scope", "")).startswith("not sampled"))
         mem_s = ("n/a (CPU)" if (str(path).startswith("llamacpp") or mem == 0)
                  else _fmt(mem, 2, " GB"))
+        # Contribution E: CPU energy is unavailable by construction, not a
+        # missing artifact, so render n/a rather than PENDING; GPU null stays
+        # PENDING/visible until measured.
+        j_s = "n/a (CPU)" if cpu else _fmt(s.get("j_per_prompt"), 2, " J")
+        tj_s = "n/a (CPU)" if cpu else _fmt(s.get("tokens_per_joule"), 3)
         rows.append([
             path,
             s.get("model_type", PENDING),
@@ -355,9 +362,8 @@ def table_engine_matrix(benchmarks):
             _fmt((s.get("prefill_tok_s") or {}).get("mean"), 1),
             _fmt((s.get("first_token_latency_ms") or {}).get("mean"), 0, " ms"),
             mem_s,
-            # Contribution E: null (not "0") when the path was not sampled.
-            _fmt(s.get("j_per_prompt"), 2, " J"),
-            _fmt(s.get("tokens_per_joule"), 3),
+            j_s,
+            tj_s,
             s.get("num_examples", PENDING),
         ])
     header = ["path", "model", "decode tok/s", "prefill tok/s", "TTFT",

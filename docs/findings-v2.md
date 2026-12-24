@@ -1454,3 +1454,13 @@ The invalid A2 eval was stopped at ~30/300 (~18:00) to avoid wasting ~2 h;
 all completed engine benchmarks, gap, A1 proof and local artifacts remain.
 A4 (fake-quantized adapter on online ternary base + runtime LoRA) and A3
 (llama.cpp TQ2_0 + LoRA GGUF) representations are unchanged and valid.
+
+E105 validation (18:10): corrected merges ran clean on the runtime.
+A1_RC=0 with changed_entries 60,858,422 and materialization field recorded;
+A1 config intentionally keeps quantization_config (online forward) so the
+scaled latent weights reconstruct gamma*merged_s. A2_RC=0 with 210 ternary
+base projections reconstructed, merged_bytes 4,842,891,001, and
+/config.json quantization_config absent (verified). Invalid v1 A2 eval was
+stopped at ~30-40/300. Phase2 relaunched (`--stage all`, PID 109803) at 18:09
+on the corrected v2 paths; watcher restarted (detached, deadline +30h).
+Table 6 CPU energy cells now render n/a (CPU) instead of PENDING; tests 370.

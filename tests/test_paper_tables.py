@@ -434,7 +434,13 @@ class TestEscapePathsTable:
 def test_engine_table_renders_cpu_peak_memory_as_na():
     bench = {"llamacpp_bitnet": {"summary": {
         "model_type": "bitnet", "decode_tok_s": {"mean": 3.1},
+        "prefill_tok_s": {"mean": 9.0},
+        "first_token_latency_ms": {"mean": 100.0},
         "peak_memory_gb": {"mean": 0.0}, "j_per_prompt": None,
+        "tokens_per_joule": None, "energy_scope": "not sampled (CPU path)",
         "num_examples": 200}}}
     md = pt.table_engine_matrix(bench)
     assert "n/a (CPU)" in md and "0.00 GB" not in md
+    row = [ln for ln in md.splitlines() if ln.startswith("| llamacpp_bitnet")][0]
+    assert row.count("n/a (CPU)") == 3  # peak memory + both energy columns
+    assert pt.PENDING not in row
