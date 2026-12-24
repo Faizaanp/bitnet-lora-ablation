@@ -1464,3 +1464,39 @@ base projections reconstructed, merged_bytes 4,842,891,001, and
 stopped at ~30-40/300. Phase2 relaunched (`--stage all`, PID 109803) at 18:09
 on the corrected v2 paths; watcher restarted (detached, deadline +30h).
 Table 6 CPU energy cells now render n/a (CPU) instead of PENDING; tests 370.
+
+
+### 8.52 A1/A2/A4 measured; A3 TQ2_0 runtime path degrades (E106, 2026-12-24 23:35)
+
+Corrected escape artifacts now measured on the 300-example subset (manifest
+seed 42; finalist reference 107/300 = 35.67% EX, EM 23.0%):
+- A1 latent merge + requant (fixed v2 representation): 0/300 EX, EM 0.
+  Weight-level probe confirms effective gamma*merged_s (max diff 0.00123 vs
+  gamma=1.219, BF16 rounding); all 300 generations still repeat commas to 256
+  tokens. This is genuine catastrophic collapse from the 60.86M ternary-symbol
+  flips (2.92%). The fixed-gamma ternary-grid merge variant has 0 flips by the
+  margin<1 proof and equals zero-shot base on the subset: 56/300 = 18.67% EX,
+  14/300 = 4.67% EM.
+- A2 dense BF16 (quantization_config removed): 110/300 = 36.67% EX,
+  66/300 = 22.0% EM, 15.5 min eval, peak 4.98 GB. Adaptation survives (+1.0 pp
+  vs finalist runtime LoRA on the subset), ternary eligibility lost.
+- A4 adapter int8 and int4: both 105/300 = 35.0% EX, 70/300 = 23.33% EM,
+  4051.3s / 3988.8s, peak 5.17 GB. Adapter relative error 0.755% (int8) and
+  13.69% (int4); quantized bytes 43.25 MB / 21.63 MB. Adaptation is robust to
+  int4 fake quantization.
+- A3 runtime LoRA on TQ2_0: partial run reached 80/300 with 1/80 = 1.25% EX
+  before being stopped for diagnosis. Diagnostics: adapter GGUF metadata and
+  tensors are correct (420 tensors, adapter.lora.alpha 64, rank 32 inferred
+  from shapes, lora_a values match HF A bit-for-bit within BF16); base TQ2_0
+  weights match HF online ternary W_q (100% sign agreement, max diff <0.001).
+  LoRA is applied but llama.cpp greedy generation diverges from HF: prompt 0
+  starts with exact gold SELECT then repeats WHERE... instead of emitting ';'
+  (HF finalist emits SELECT count(*) FROM singer;); user-scale 0.5 gives
+  coherent wrong SQL, 0.25 base-like, 2.0 numeric loop. 10-example smoke:
+  base 0/10, lora 0/10, outputs repetitive/generic. This is a measured
+  property of this llama.cpp TQ2_0 runtime path (BitNet graph lacks HF's
+  8-bit ActQuant and/or greedy degenerates), not a parser/conversion scaling
+  bug. A3 eval was killed mid-run and Phase-2 relaunched to complete all 300
+  + the 200-prompt LoRA benchmark for an honest Table 6/9 report. a3_eval_subset
+  now passes stdin=DEVNULL explicitly and records max_new_tokens/ctx/threads/
+  decoding provenance. Tests: escape_paths+phase2_runner 31 passing.

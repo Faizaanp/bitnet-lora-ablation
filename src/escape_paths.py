@@ -480,7 +480,8 @@ def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
             cmd += ["--lora", str(lora_path)]
         try:
             t0 = time.perf_counter()
-            proc = subprocess.run(cmd, capture_output=True, timeout=600)
+            proc = subprocess.run(cmd, capture_output=True, timeout=600,
+                                  stdin=subprocess.DEVNULL)
             wall_s = time.perf_counter() - t0
             out = (proc.stdout or b"").decode("utf-8", "replace")
             rc = proc.returncode
@@ -533,7 +534,10 @@ def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
                           if r.get("gen_returncode") not in (0, -9)),
         "eval_time_sec": round(wall_total, 1),
         "e2e_ms_per_example": round(wall_total / n * 1000, 1) if n else None,
-        "decoding": "greedy (--temp 0 --seed 42)",
+        "max_new_tokens": int(max_new_tokens), "ctx": int(ctx),
+        "threads": int(threads), "stdin": "devnull",
+        "decoding": "greedy (--temp 0 --seed 42); fixed token budget; "
+                    "extract_sql splits at first ';' or ###",
         "energy_scope": "not sampled (CPU path)",
         "lora_bytes": (os.path.getsize(lora_path)
                        if lora_path and os.path.isfile(lora_path) else None),
