@@ -402,6 +402,34 @@ class TestEscapePathsTable:
         assert "int8 adapter" in md and "49.0%" in md
         assert "300" in md and "Finalist subset EX: 50.0%" in md
 
+    def test_renders_available_a3_cpu_memory_and_nonexact_a1(self):
+        escape = {
+            "subset": {"n": 300, "seed": 42, "subset_sha256": "b" * 64},
+            "finalist_reference": {"subset_ex": {"execution_accuracy": 50.0}},
+            "paths": {
+                "A1_naive_ternary_merge": {
+                    "exact_collapse": False, "changed_entries": 60858422,
+                    "total_entries": 2084044800, "changed_fraction": 0.0292,
+                    "n_layers": 210, "layers_equal_base": 0,
+                    "subset_summary": {"execution_accuracy": 49.0,
+                                       "eval_time_sec": 1800,
+                                       "total_examples": 300,
+                                       "peak_gpu_mem_gb": 5.0},
+                    "merge": {"merged_bytes": 4_900_000_000},
+                },
+                "A3_runtime_lora_llamacpp": {
+                    "available": True, "lora_bytes": 86_536_992,
+                    "subset_ex": {"execution_accuracy": 47.0},
+                    "subset_summary": {"execution_accuracy": 47.0},
+                    "e2e_ms_per_example": 15000.0,
+                },
+            },
+        }
+        md = pt.table_escape_paths(escape)
+        assert "n/a (CPU)" in md
+        assert "A1 is not bit-exact" in md
+        assert pt.PENDING not in md
+
 
 def test_engine_table_renders_cpu_peak_memory_as_na():
     bench = {"llamacpp_bitnet": {"summary": {

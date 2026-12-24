@@ -1358,3 +1358,30 @@ partial artifacts (2 eager benchmarks, escape_a1.json, seed42 per-example)
 pushed to /content/results; provision_llamacpp.sh launched niced (PID 4105).
 Run with system Python (C:\Python313\python.exe) because colab_cli is not in
 the .venv. Keep the web tab open/minimized while using the adopted runtime.
+
+
+### 8.48 Dec 24 Phase-2 running on web-adopted L4; Phase-3 label parser fixed (E102)
+
+Phase-2 resumed at 08:09 UTC on the adopted L4 and ran the fixed
+hf_compile_bitnet benchmark (E99) to completion: 200 examples, TTFT 160.55 ms,
+prefill 1697.31 tok/s, decode 6.47 tok/s, e2e 9013.19 ms, peak VRAM 4.96 GB,
+energy 101188.87 J (0.1134 tok/J). At 14:16 local it moved to the
+llamacpp_bitnet base benchmark (CPU TQ2_0, 200 prompts, no per-prompt logs).
+A detached watcher (not shell-attached, survives harness restarts) polls every
+8 min, backs up small phase-2 artifacts locally, and retries transient
+`colab exec` timeouts. Zero-shot BitNet per-example results were also staged
+under /content/results/b2/zero_shot_bitnet/ for the A1 exact-collapse path.
+
+E102: phase3_runner.parse_run_label split labels on "_" and returned None for
+qwen_4bit runs (e.g. extraction_qwen_4bit_r4_attn_seed42, 6 parts). That would
+have dropped all Qwen rows from winner_configs (model=None) and skipped Qwen
+from eval-test via _run_matches_winner. Replaced with an anchored regex that
+captures the model name with underscores; added regression tests (parse qwen
+label + Qwen winner match). Phase-3 task datasets were pre-built locally under
+results/v2/phase3_data_staging (5000/1000 extraction, 5000/1000 classification,
+77 labels) to avoid remote download/CPU during benchmark timing.
+
+Table 9 fix: A3 CPU path now renders peak memory as n/a (CPU) instead of
+PENDING, and the caption says A1 is exact only when exact_collapse is true
+(otherwise notes the r32 finalist is not bit-exact and shows the empirical
+merged row). Test suite 358 passing; paper test count updated.

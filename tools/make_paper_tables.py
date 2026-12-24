@@ -466,7 +466,7 @@ def _escape_row(key, d, finalist_ex):
         elig = "yes"
         bytes_s = _fmt(d.get("lora_bytes"), 0, " B")
         ms = _fmt(d.get("e2e_ms_per_example"), 1, " ms")
-        mem = PENDING
+        mem = "n/a (CPU)"
         note = ("runtime adapter on optimized ternary base; e2e includes "
                 "per-example process start/model load; see Table 6 decode tok/s")
     else:  # A4
@@ -508,10 +508,17 @@ def table_escape_paths(escape):
         k for k in sorted(paths) if k not in order]
     rows = [_escape_row(k, paths[k], finalist_ex) for k in keys]
     sub = escape.get("subset") or {}
+    a1 = paths.get("A1_naive_ternary_merge") or {}
+    if a1:
+        a1_note = ("A1 is exact by construction" if a1.get("exact_collapse")
+                   else "A1 is not bit-exact for this finalist (empirical "
+                        "merged-model row)")
+    else:
+        a1_note = "A1 is reported as exact only when proven"
     cap = (f"\n\n_Subset: {sub.get('n', '?')} Spider dev examples, seed "
            f"{sub.get('seed', '?')} (manifest sha256 "
            f"{str(sub.get('subset_sha256', '?'))[:12]}…). Finalist subset EX: "
-           f"{_fmt(finalist_ex, 1, '%')}. A1 is exact by construction; A3 is "
+           f"{_fmt(finalist_ex, 1, '%')}. {a1_note}; A3 is "
            f"reported only if adapter→GGUF conversion is verified, otherwise "
            f"unavailable (spec §12 fallback A2+A4)._")
     return _table(header, rows) + cap
