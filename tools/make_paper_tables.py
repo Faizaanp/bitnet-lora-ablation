@@ -422,7 +422,20 @@ def table_adapter_gap(gap):
 def _escape_row(key, d, finalist_ex):
     """One escape-path table row from a stage_escape path payload."""
     d = d or {}
-    if key.startswith("A1"):
+    if key.startswith("A1b"):
+        s = d.get("subset_summary") or {}
+        ex = s.get("execution_accuracy",
+                   (d.get("subset_ex") or {}).get("execution_accuracy"))
+        fmt = "ternary grid"
+        elig = "yes"
+        bytes_s = "base GGUF"
+        ms = "n/a (derived)"
+        mem = (_fmt(s.get("peak_gpu_mem_gb"), 2, " GB") if s
+               else "n/a (derived)")
+        note = ("0 symbol flips: merge into dequantized ternary base "
+                f"({d.get('changed_entries', 0)} changed entries; "
+                "margin<1); equals zero-shot base predictions")
+    elif key.startswith("A1"):
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy",
                    (d.get("subset_ex") or {}).get("execution_accuracy"))
@@ -507,15 +520,21 @@ def table_escape_paths(escape):
     paths = escape.get("paths") or {}
     ref = (escape.get("finalist_reference") or {}).get("subset_ex") or {}
     finalist_ex = ref.get("execution_accuracy")
-    order = ["A1_naive_ternary_merge", "A2_dequant_merge_bf16",
-             "A3_runtime_lora_llamacpp", "A4_adapter_quant_int8",
-             "A4_adapter_quant_int4"]
+    order = ["A1_naive_ternary_merge", "A1b_ternary_grid_merge",
+             "A2_dequant_merge_bf16", "A3_runtime_lora_llamacpp",
+             "A4_adapter_quant_int8", "A4_adapter_quant_int4"]
     keys = [k for k in order if k in paths] + [
         k for k in sorted(paths) if k not in order]
     rows = [_escape_row(k, paths[k], finalist_ex) for k in keys]
     sub = escape.get("subset") or {}
     a1 = paths.get("A1_naive_ternary_merge") or {}
-    if a1:
+    a1b = paths.get("A1b_ternary_grid_merge") or {}
+    if a1 and a1b:
+        a1_note = ("A1 latent merge is not bit-exact for this finalist "
+                   "(empirical merged-model row); A1b merges into the "
+                   "dequantized ternary grid with 0 flips and equals the "
+                   "zero-shot base")
+    elif a1:
         a1_note = ("A1 is exact by construction" if a1.get("exact_collapse")
                    else "A1 is not bit-exact for this finalist (empirical "
                         "merged-model row)")

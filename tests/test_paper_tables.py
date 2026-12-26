@@ -430,6 +430,36 @@ class TestEscapePathsTable:
         assert "A1 is not bit-exact" in md
         assert pt.PENDING not in md
 
+    def test_renders_a1b_ternary_grid_variant(self):
+        escape = {
+            "subset": {"n": 300, "seed": 42, "subset_sha256": "c" * 64},
+            "finalist_reference": {"subset_ex": {"execution_accuracy": 35.67}},
+            "paths": {
+                "A1_naive_ternary_merge": {
+                    "exact_collapse": False, "changed_entries": 60858422,
+                    "total_entries": 2084044800, "changed_fraction": 0.0292,
+                    "n_layers": 210, "layers_equal_base": 0,
+                    "subset_summary": {"execution_accuracy": 0.0,
+                                       "eval_time_sec": 8143.6,
+                                       "total_examples": 300,
+                                       "peak_gpu_mem_gb": 5.0},
+                    "merge": {"merged_bytes": 4_830_000_000},
+                },
+                "A1b_ternary_grid_merge": {
+                    "exact_collapse": True, "changed_entries": 0,
+                    "total_entries": 2084044800, "n_layers": 210,
+                    "subset_ex": {"execution_accuracy": 18.67,
+                                  "exact_match": 4.67},
+                },
+            },
+        }
+        md = pt.table_escape_paths(escape)
+        assert "A1b_ternary_grid_merge" in md
+        assert "18.7%" in md and "-17.0 pp" in md
+        assert "0 symbol flips" in md
+        assert "A1b merges into the dequantized ternary grid" in md
+        assert pt.PENDING not in md
+
 
 def test_engine_table_renders_cpu_peak_memory_as_na():
     bench = {"llamacpp_bitnet": {"summary": {
