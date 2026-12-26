@@ -222,17 +222,18 @@ one-line compatibility patch to the converter (`BitNet.modify_tensors` must
 not ternary-quantize LoRA tensors) and greedy decoding (`--temp 0 --seed 42`);
 both are recorded in the artifact and findings log. (A4) adapter quantization to
 int8/int4. All escape paths are compared on the same seed-42 300-example
-Spider dev subset (`escape_paths.json`, manifest + SHA-256); A1 is predicted
-analytically to collapse exactly (margin < 1 in the r4 adapter), and the
-finalist-adapter flip count (`changed_entries == 0`) is measured in Phase-2
-before A1 is reported as exact.
+Spider dev subset (`escape_paths.json`, manifest + SHA-256). The analytic
+margin (<1 in every layer) predicts zero symbol flips for a merge on the
+dequantized ternary grid; because the HF base stores latent BF16 weights, the
+latent-merge flip count (60.86M / 2.084B entries, 2.92%) is also measured and
+both A1 variants are reported (Table 9).
 
 ## 4. Results
 
-> **Status: partial.** This section is written from committed artifacts, not from
-> memory or intention. Every number below names the file it came from. Rows
-> marked *in flight* or *PENDING* have no artifact yet and no number is offered
-> for them; the study is not complete until they do.
+> **Status: Phase-2 complete; Phase-3 in flight.** This section is written from
+> committed artifacts, not from memory or intention. Every number below names
+> the file or table it came from; the multi-task block marked *in flight* has no
+> artifact yet and no number is offered for it until Phase-3 lands.
 
 ### 4.1 What the evidence currently covers
 
