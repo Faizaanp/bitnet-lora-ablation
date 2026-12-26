@@ -1661,3 +1661,36 @@ After the ReLU^2 FFN patch (E108), Phase-2 completed all artifacts:
   /content/runs_phase3 + /content/results/phase3 periodically; server restarts
   can cancel local watchers but runtime workers survive. Remaining budget after
   Phase-2 ~? check colab usage; balance at 17:00 159.84 CU.
+
+
+### 8.57 Stop during Phase-3 (2026-12-27 00:28 local / 18:59Z)
+
+Stopped at user request (“lets stop for today”). Local phase3 watcher/ssh
+children killed first (local left 0). Remote stop log 18:59:05Z-19:00:50Z:
+phase3_runner, train_bitnet, train_qwen, prepare_tasks, phase2/benchmark/
+llama-cli/escape/evaluate processes all killed (left counts 0); GPU idle.
+Session terminated via colab stop: no active sessions, 0.00 CU/h, 0 active
+assignments, balance 138.91 CU.
+
+Phase-3 progress at stop: 3 completed seed-42 grid jobs (extraction/bitnet
+r4_attn, r4_all, r16_attn; metrics.json present), 4th job r16_all at 370/1126
+steps (32.9%, loss 0.07531, 34:19 elapsed); 0 task eval/winner/test/zero-shot
+results yet. Every run directory was bundled (including r16_all partial
+checkpoint files) plus /content/runs adapters and /content/results artifacts.
+
+Bundles (sha256 verified on both ends; results/v2/_download/20261227/):
+  phase3_runs_20261227.tgz  1,314,742,410 B  sha256 43508143d287b199db32090dfe85ced90a4f3578a62078c84baddd18fbe50736
+  all_weights_20261227.tgz    169,585,307 B  sha256 0bd6b98f23c6d79e6e82ccf47413a24eaf24dc22295b99ef97d16640d8c8ad87
+  artifacts_20261227.tgz          336,409 B  sha256 d178d90cc48bb55ceb8e177d1b489438785abce8544608d34c437ebb4e5cc42a
+Phase3 runs extracted to results/v2/_download/20261227/phase3_runs_extracted
+(183 entries, 4 run dirs) and copied into results/v2/phase3/_runs_backup
+(3 completed metrics + r16_all partial). all_weights ingested via
+tools/ingest_stop_weights.py (2 runs/18 entries); artifacts extracted and
+copied into results/v2. Stop state in stop_state_20261227.json.
+
+Resume: new L4 session (CLI allocation or web UI + tools/adopt_web_session.py),
+setup_runtime, upload staged Phase-3 data to /content/data, restore
+_runs_backup to /content/runs_phase3, push latest code, run
+phase3_runner --stage all (skips the 3 completed jobs; resumes/restarts only
+in-flight r16_all), then phase3_report.py, final paper/abstract/conclusion,
+full tests/consistency, commit/push. Balance 138.91 CU (~50.9 GPU-h) remains.
