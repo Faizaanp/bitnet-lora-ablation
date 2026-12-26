@@ -604,6 +604,8 @@ def build_all(results_dir):
         escape.setdefault("paths", {})["A1b_ternary_grid_merge"] = a1b
     bench = {}
     for name in sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []:
+        if name.endswith("_silu_bug.json"):
+            continue  # E108 provenance copy of the pre-patch TQ2_0 benchmark
         if name.startswith("benchmark_") and name.endswith(".json"):
             bench[name[len("benchmark_"):-len(".json")]] = _load(
                 os.path.join(results_dir, name))

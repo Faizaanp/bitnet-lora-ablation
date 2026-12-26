@@ -1624,3 +1624,40 @@ benchmark preserved as results/v2/benchmark_llamacpp_bitnet_silu_bug.json
 (remote too). Relaunched phase2_runner --stage all (PID 29913 at 15:10): skips
 HF benchmarks and A1/A2/A4; re-runs TQ2_0 base benchmark on patched binary,
 then full A3 300-example eval + 200-prompt LoRA benchmark + escape_paths.json.
+
+
+### 8.56 Phase-2 COMPLETE (2026-12-26 18:32 local): corrected A3 45.0% EX, all escape paths + engine matrix
+
+After the ReLU^2 FFN patch (E108), Phase-2 completed all artifacts:
+- TQ2_0 base benchmark (patched build, 200 prompts): decode 11.09 tok/s,
+  prefill 27.89, TTFT 7.715 s, e2e 19.26 s, CPU energy n/a. Old SILU build
+  benchmark preserved as benchmark_llamacpp_bitnet_silu_bug.json and excluded
+  from Table 6.
+- A3 runtime LoRA 300-example eval: EX 45.0% (135/300), EM 30.33% (91/300),
+  0 timeouts, 0 errors, eval 5155.9 s, peak 5.0 GB, lora GGUF 86,536,992 B.
+  A3 LoRA benchmark (200 prompts): decode 9.45 tok/s, prefill 18.43, TTFT
+  2.224 s, e2e 15.79 s, CPU energy n/a.
+- Escape subset finalist reference: 35.67% EX / 23.0% EM (107/300);
+  zero-shot base 18.67% EX / 4.67% EM (56/300).
+  * A1 latent merge: 0.0% EX / 0.0% EM (catastrophic collapse from 2.92% flips;
+    corrected v2 materialization verified; genuine).
+  * A1b grid merge: 0% flips by margin<1; equals zero-shot 18.67% EX / 4.67%.
+  * A2 dense BF16: 36.67% EX / 22.0% EM (110/300), 4.98 GB, 15.5 min.
+  * A4 int8: 35.0% EX / 23.33% EM (105/300; rel err 0.755%; 43.3 MB).
+  * A4 int4: 35.0% EX / 23.33% EM (105/300; rel err 13.69%; 21.6 MB).
+- `escape_paths.json` written at 13:02:02 UTC (18:32 local) and copied local
+  along with benchmark_llamacpp_bitnet_lora.json, escape_a3_runtime_lora.json,
+  escape_a3 summaries/results, phase2.log. Tables 1-9 regenerated locally with
+  0 PENDING; Table 6 now includes 5 paths (excludes SILU provenance artifact),
+  Table 9 includes A1b row. Paper updated: Abstract, 3.6, 3.7, 4.1, 4.3,
+  4.6 engine matrix, 4.7 multi-task in flight, Limitations 8/9, Conclusion
+  (Phase-3 pending). README updated. Tests 372.
+- Phase-3 launched at 18:37 local via launch_phase3.py (PID 101989) after
+  uploading the 5 staged task files to /content/data (previous upload was lost
+  to 422/429); phase3_runner --stage plan confirmed data_ready both tasks,
+  16 seed42 jobs + 8 winner-seed jobs + 4 zero-shot jobs. Training job 1
+  (extraction/bitnet/r4_attn/seed42) started immediately (~4.6 s/step, 1126
+  steps, ~85 min/job; total training ~30-35 h projected). Monitor and mirror
+  /content/runs_phase3 + /content/results/phase3 periodically; server restarts
+  can cancel local watchers but runtime workers survive. Remaining budget after
+  Phase-2 ~? check colab usage; balance at 17:00 159.84 CU.

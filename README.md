@@ -36,8 +36,8 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
-| Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **stopped 2026-12-25 00:15** at user request: all 4 engine benchmarks (`hf_eager_bitnet`, `hf_compile_bitnet`, `hf_eager_qwen_4bit`, `llamacpp_bitnet` base) and r32 gap complete; A1 0/300 EX (corrected latent merge; genuine collapse), A1 ternary-grid variant 18.67%, A2 dense BF16 36.67%, A4 int8/int4 35.0%; A3 runtime-LoRA partial 80/300 (1.2% EX), full A3 eval + LoRA benchmark pending resume |
-| Phase-3 multi-task transfer | not run; data + val-selected orchestrator + report tool staged |
+| Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 18.7%, A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0%**, A4 int8/int4 35.0% |
+| Phase-3 multi-task transfer | **in flight** (CoNLL-2003-as-JSON + Banking77; val-selected grid running; Tables 10–11 pending) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -110,7 +110,7 @@ Per-example structural strata, gain-over-zero-shot, and error counts are in
 GROUP BY 37.5 vs 52.0%, ORDER BY 43.1 vs 61.0%, HAVING 29.1 vs 51.9%,
 set-op 9.8 vs 39.0%, subquery 14.5 vs 44.6%).
 
-### Adapter–kernel gap and escape paths (measured 2026-12-24; A3 partial)
+### Adapter–kernel gap and escape paths (complete 2026-12-26)
 
 For the B2 finalist r32 adapter, γ = 2.1729 (scaling α/r = 2.0), **210/210
 layers collapse**, round-to-zero fraction **1.0000**, margins
@@ -118,23 +118,22 @@ layers collapse**, round-to-zero fraction **1.0000**, margins
 60,858,422 / 2,084,044,800 entries (2.92%; all 210 layers have some changed
 entry), so the naive latent merge is not bit-exact.
 
-On the seed-42 300-example dev subset (finalist reference **35.67% EX**):
-- **A1 latent merge + requant:** **0/300 EX** after correcting a materialization
-  bug (effective `γ·merged_s` verified under online quantization); this is a
-  genuine catastrophic collapse from the 2.92% symbol flips. The fixed-gamma
-  ternary-grid merge variant has 0 flips by the margin proof and equals
+On the seed-42 300-example dev subset (finalist reference **35.67% EX**;
+zero-shot base 18.67%):
+- **A1 latent merge + requant:** **0.0% EX** after correcting the
+  materialization; this is a genuine collapse from the 2.92% symbol flips.
+- **A1b ternary-grid merge:** 0 symbol flips by the margin proof and equals
   zero-shot base: **18.67% EX / 4.67% EM**.
-- **A2 dense BF16** (210 ternary base projections reconstructed, then LoRA
-  merged; `quantization_config` removed): **36.67% EX / 22.0% EM**, 4.98 GB.
+- **A2 dense BF16:** **36.67% EX / 22.0% EM**, 4.98 GB, 15.5 min.
+- **A3 runtime LoRA on TQ2_0 (patched qvac build):** **45.0% EX / 30.33% EM**
+  (135/300, 0 timeouts, 86.5 MB adapter GGUF), after patching qvac BitNet FFN
+  `LLM_FFN_SILU` → `LLM_FFN_RELU_SQR` to match `hidden_act: relu2` (E108).
 - **A4 adapter fake quantization:** int8 **35.0% EX / 23.33% EM** (0.755%
-  relative error); int4 **35.0% EX / 23.33% EM** (13.69% relative error).
-- **A3 runtime LoRA on TQ2_0:** adapter GGUF (420 tensors, α=64, rank 32) and
-  base TQ2_0 weights verified correct, but llama.cpp greedy generation diverges
-  from HF (partial eval stopped at 80/300, 1.2% EX). Full 300-example eval + LoRA
-  benchmark remain pending resume; `escape_paths.json`/Tables 6 & 9 pending.
-- Phase-2 stopped 2026-12-25 00:15 local; session terminated (0 sessions, 0.00
-  CU/h, balance 170.11 CU); bundles hash-verified and weights ingested. Resume
-  from `docs/findings-v2.md` §8.53.
+  relative error, 43.3 MB); int4 **35.0% / 23.33%** (13.69%, 21.6 MB).
+- Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
+  485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
+  0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
+- Phase-3 multi-task transfer is running; see findings §8.56+ and final report.
 
 ## Repository layout
 
@@ -144,7 +143,7 @@ On the seed-42 300-example dev subset (finalist reference **35.67% EX**):
 ├── tools/             # runtime setup, supervisor, tables, stop-weight ingest,
 │                      #   converter patch, all-seed stats
 ├── docs/              # paper draft, findings log (E1–E92), specs, tables
-├── tests/             # 370 unit tests (CPU, no GPU/network)
+├── tests/             # 372 unit tests (CPU, no GPU/network)
 ├── results/           # local results/artifacts (gitignored; not pushed)
 └── archive/           # preserved v1 history
 ```
