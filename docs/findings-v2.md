@@ -1569,3 +1569,37 @@ and build Tables 6/9; then `phase3_runner --stage all` (val-selection -> winners
 
 Post-termination accounting: session list empty, 0.00 CU/h, Active assignments 0, final balance 169.89 CU (170.11 at stop). Repo clean/pushed at 4fdaa5c.
 
+
+
+### 8.54 Resume 2026-12-26: IPv4 workaround, runtime restored, A1b table row; provisioning + auto-handoff armed
+
+User re-opened an L4 in the Colab web UI. Local IPv6 routing was blackholed
+(Python/Colab CLI hung preferring IPv6; curl -4 worked, curl -6 timed out).
+Added local-only sitecustomize at
+C:\Users\shahe\AppData\Local\Temp\opencode\ipv4_force\sitecustomize.py that
+filters socket.getaddrinfo to AF_INET and sets PYTHONPATH for colab/scp/ssh
+commands. Adoption then worked immediately: assignment
+gpu-l4-s-ase1b1-2juyo7kn1rv5q, balance 169.10 at adoption. Fresh runtime
+verified 23,034 MiB L4. setup_runtime completed 08:12:06Z (repo from rebuilt
+zip 295 files, deps, Spider 166 DBs, data audit). Restored adapters (2 runs),
+run histories/configs, completed Phase-2 artifacts (18-file
+phase2_resume_artifacts_20261226.tgz: engines, r32 gap, A1/A2/A4 summaries,
+v2 merge metadata, selection, B2 finalist/zero-shot per-example), and staged
+Phase-3 data (4 jsonl + audit). phase2_runner --stage plan confirmed r32
+checkpoint_epoch3, qwen seed42 checkpoint_epoch2, adapter_gap true,
+llamacpp_bitnet false until provisioning.
+
+Provisioning launched niced detached (PID 3054) at 08:14Z; automatic handoff
+resume_after_prov.sh waits for 'provision done', verifies llama-cli/GGUF/BF16,
+then launches `env -u ARGS setsid nohup python3 -u notebooks/phase2_runner.py
+--stage all` detached. It will skip 4 engine benchmarks, r32 gap, A1 v2, A2 v2,
+A4 int8/int4 (summaries restored), and run only full A3 300 eval + 200-prompt
+LoRA benchmark, then write escape_paths.json. Detached IPv4-aware watcher
+PID 14036 waits through provisioning and mirrors artifacts every 8 min.
+
+Also added A1b ternary-grid merge artifact locally
+(results/v2/escape_a1b_ternary_grid.json: 2084044800 entries, 0 changed by
+margin<1 proof, zero-shot subset 56/300=18.67% EX, 14/300=4.67% EM) and
+make_paper_tables.py now merges it into Table 9 as a separate
+A1b_ternary_grid_merge row alongside the latent-merge A1 row; test added.
+Full suite 371 passing; paper test count updated to 371. Commit bf63f7d.

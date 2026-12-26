@@ -599,6 +599,9 @@ def build_all(results_dir):
     pair = _load(os.path.join(results_dir, "b2", "stats_pair_best_qwen.json"))
     pairs_all = _load(os.path.join(results_dir, "b2", "stats_pairs_all.json"))
     escape = _load(os.path.join(results_dir, "escape_paths.json"))
+    a1b = _load(os.path.join(results_dir, "escape_a1b_ternary_grid.json"))
+    if escape and a1b:
+        escape.setdefault("paths", {})["A1b_ternary_grid_merge"] = a1b
     bench = {}
     for name in sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []:
         if name.startswith("benchmark_") and name.endswith(".json"):
