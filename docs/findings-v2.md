@@ -1603,3 +1603,24 @@ margin<1 proof, zero-shot subset 56/300=18.67% EX, 14/300=4.67% EM) and
 make_paper_tables.py now merges it into Table 9 as a separate
 A1b_ternary_grid_merge row alongside the latent-merge A1 row; test added.
 Full suite 371 passing; paper test count updated to 371. Commit bf63f7d.
+
+
+### 8.55 A3/TQ2_0 low accuracy root cause: qvac BitNet FFN used SiLU instead of ReLU^2 (E108, 2026-12-26 15:10 local)
+
+User questioned 0.8% A3 EX; re-inspection found a real kernel bug. Base config
+has hidden_act: relu2 (HF BitNetMLP: relu2(gate_proj(x)) * up_proj(x)), but
+qvac-fabric-llm.cpp src/models/bitnet.cpp passed LLM_FFN_SILU, LLM_FFN_PAR to
+build_ffn. LLM_FFN_RELU_SQR exists in llama-graph.h/.cpp and applies relu^2 to
+gate then multiplies by up in PAR mode. Patch
+tools/patch_qvac_bitnet_ffn.py replaces the call with LLM_FFN_RELU_SQR
+(idempotent; unit test added; now inlined before build in
+tools/provision_llamacpp.sh). Earlier checks still valid: adapter GGUF values,
+base TQ2_0 weights, and LoRA scaling were correct; the FFN activation was the
+bug. After patching + rebuilding llama-cli (14:52 local), first-prompt
+diagnostic with --lora generated exact gold 'SELECT count(*) FROM singer;'
+(matching HF finalist) and base generated coherent SQL prose + query. The
+invalid A3 partial run and old SILU-built base benchmark were stopped; old
+benchmark preserved as results/v2/benchmark_llamacpp_bitnet_silu_bug.json
+(remote too). Relaunched phase2_runner --stage all (PID 29913 at 15:10): skips
+HF benchmarks and A1/A2/A4; re-runs TQ2_0 base benchmark on patched binary,
+then full A3 300-example eval + 200-prompt LoRA benchmark + escape_paths.json.

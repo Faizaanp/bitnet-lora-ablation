@@ -160,6 +160,23 @@ def test_patch_qvac_lora_bitnet_is_idempotent(tmp_path):
     assert "LoraTorchTensor" in (root / "conversion" / "bitnet.py").read_text()
 
 
+def test_patch_qvac_bitnet_ffn_is_idempotent(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "patch_ffn", REPO / "tools" / "patch_qvac_bitnet_ffn.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    root = tmp_path / "qvac"
+    (root / "src" / "models").mkdir(parents=True)
+    p = root / "src" / "models" / "bitnet.cpp"
+    p.write_text("build_ffn(cur, up, gate, NULL, NULL, NULL,\n"
+                 "          LLM_FFN_SILU, LLM_FFN_PAR, il);\n")
+    assert mod.apply_patch(str(root)) == "patched"
+    assert "LLM_FFN_RELU_SQR, LLM_FFN_PAR, il);" in p.read_text()
+    assert "LLM_FFN_SILU" not in p.read_text()
+    assert mod.apply_patch(str(root)) == "already_patched"
+
+
 def test_a1_merge_bf16_changes_entries_and_copies_config(tmp_path):
     torch = pytest.importorskip("torch")
     pytest.importorskip("safetensors.torch")

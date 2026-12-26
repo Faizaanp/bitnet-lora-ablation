@@ -19,9 +19,31 @@ GGUF=/content/models/bitnet.tq2_0.gguf
 nice -n 19 true   # document intent; individual commands below are niced
 
 echo "--- binary ---"
-if [ ! -x "$QVAC/build/bin/llama-cli" ]; then
-  [ -d "$QVAC" ] || nice -n 19 git clone --recursive --depth 1 \
-      https://github.com/tetherto/qvac-fabric-llm.cpp "$QVAC" | tail -2
+[ -d "$QVAC" ] || nice -n 19 git clone --recursive --depth 1 \
+    https://github.com/tetherto/qvac-fabric-llm.cpp "$QVAC" | tail -2
+# E108: BitNet FFN uses squared ReLU (hidden_act: relu2); qvac passed
+# LLM_FFN_SILU, degrading base/A3 generation. Patch before building.
+if [ -f "$QVAC/src/models/bitnet.cpp" ]; then
+  nice -n 19 python - <<'PY'
+p = "/content/qvac-fabric-llm.cpp/src/models/bitnet.cpp"
+old = "LLM_FFN_SILU, LLM_FFN_PAR, il);"
+new = "LLM_FFN_RELU_SQR, LLM_FFN_PAR, il);"
+s = open(p, encoding="utf-8").read()
+if new in s:
+    print("bitnet FFN already RELU_SQR")
+elif old in s:
+    open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
+    print("bitnet FFN patched to RELU_SQR")
+else:
+    print("bitnet FFN patch pattern not found")
+PY
+fi
+NEED_BUILD=0
+[ -x "$QVAC/build/bin/llama-cli" ] || NEED_BUILD=1
+if [ -x "$QVAC/build/bin/llama-cli" ] && [ "$QVAC/src/models/bitnet.cpp" -nt "$QVAC/build/bin/llama-cli" ]; then
+  NEED_BUILD=1
+fi
+if [ "$NEED_BUILD" = 1 ]; then
   nice -n 19 cmake -B "$QVAC/build" -S "$QVAC" > /tmp/cmake.log 2>&1
   nice -n 19 cmake --build "$QVAC/build" --target llama-cli -j 2 > /tmp/build.log 2>&1
 fi
