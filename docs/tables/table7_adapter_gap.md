@@ -2,18 +2,18 @@
 
 | quantity | value |
 |---|---|
-| adapter | /content/runs/bitnet_r4_all_lr1e4/checkpoint-2100 |
+| adapter | /content/runs/bitnet_r32_all_lr1e4/checkpoint_epoch3 |
 | scaling (alpha/r) | 2.000 |
 | gamma (ternary scale) | 2.17291 |
 | rounding fraction (|ΔW| < γ/2) | 1.0000 |
 | layers collapsing | 210/210 |
-| margin min (max|ΔW| / (γ/2)) | 0.0065 |
-| margin max (max|ΔW| / (γ/2)) | 0.0630 |
-| mean ||ΔW|| | 10.260595 |
+| margin min (max|ΔW| / (γ/2)) | 0.0095 |
+| margin max (max|ΔW| / (γ/2)) | 0.1469 |
+| mean ||ΔW|| | 19.233154 |
 | layer (lowest margins) | gamma | max|ΔW| | margin |
 |---|---|---|---|
-| L14.k_proj | 3.0346 | 0.00991 | 0.0065 |
-| L20.k_proj | 2.9853 | 0.01012 | 0.0068 |
-| L15.k_proj | 2.7185 | 0.00987 | 0.0073 |
-| L8.k_proj | 2.2747 | 0.00989 | 0.0087 |
-| L15.v_proj | 4.4939 | 0.01956 | 0.0087 |
+| L14.k_proj | 3.0346 | 0.01447 | 0.0095 |
+| L16.k_proj | 3.0555 | 0.01812 | 0.0119 |
+| L2.k_proj | 1.4827 | 0.00961 | 0.0130 |
+| L18.v_proj | 4.3377 | 0.02841 | 0.0131 |
+| L14.v_proj | 4.2071 | 0.02877 | 0.0137 |

@@ -2,6 +2,9 @@
 
 | path | model | decode tok/s | prefill tok/s | TTFT | peak mem | J/prompt | tok/J | n |
 |---|---|---|---|---|---|---|---|---|
-| PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING | PENDING |
+| hf_compile_bitnet | bitnet | 6.5 | 1697.3 | 161 ms | 4.96 GB | 498.47 J | 0.113 | 200 |
+| hf_eager_bitnet | bitnet | 6.3 | 1651.4 | 165 ms | 4.96 GB | 485.76 J | 0.116 | 200 |
+| hf_eager_qwen_4bit | qwen_4bit | 8.8 | 1882.9 | 145 ms | 2.11 GB | 168.33 J | 0.203 | 200 |
+| llamacpp_bitnet | bitnet | 11.1 | 29.4 | 10081 ms | n/a (CPU) | n/a (CPU) | n/a (CPU) | 200 |
 
 _Note: `llamacpp_bitnet` is a CPU-only TQ2_0 path; the benchmark artifact times the base GGUF without an adapter (timing only) unless an A3 runtime-LoRA artifact is present. llama.cpp rows use greedy decoding (`--temp 0 --seed 42`) and fixed-length generation without SQL stop strings, so their e2e latency is not task latency; CPU peak memory is not measured (n/a). NVML energy is sampled only for GPU/HF paths and includes warmup prompts (and compile warmup for torch.compile); CPU energy is recorded as not sampled._
