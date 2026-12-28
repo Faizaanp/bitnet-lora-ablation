@@ -20,7 +20,7 @@ OUT = ROOT / "conferencepaper.zip"
 
 EXCLUDE_DIRS = {
     ".git", ".venv", "venv", "__pycache__", ".pytest_cache",
-    ".ipynb_checkpoints", "data", ".gdrive", "colab-logs",
+    ".ipynb_checkpoints", "data", "results", ".gdrive", "colab-logs",
     "colab_runs", "_download", "_weights", "_adapters_only",
 }
 EXCLUDE_SUFFIXES = {
