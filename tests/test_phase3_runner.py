@@ -108,6 +108,28 @@ class TestGuards:
             assert c["response_template"] != cfg.RESPONSE_TEMPLATE, task
 
 
+class TestAuditGuard:
+    VALID = {
+        "classification": {
+            "n_labels": 77, "sampling_seed": 42,
+            "train_sampling": "seeded random sample",
+            "test_sampling": "full test split",
+            "n_train_labels_seen": 77, "n_test_labels_seen": 77,
+        }
+    }
+
+    def test_valid_audit_passes(self):
+        assert p3._valid_phase3_audit(self.VALID) is True
+
+    def test_biased_slice_audit_rejected(self):
+        assert p3._valid_phase3_audit(
+            {"classification": {"train": 5000, "test": 1000, "n_labels": 77}}
+        ) is False
+        partial = {"classification": dict(self.VALID["classification"],
+                                          n_test_labels_seen=25)}
+        assert p3._valid_phase3_audit(partial) is False
+
+
 class TestDataStageFailsLoudly:
     """E46: a failed data build must stop Phase-3, not yield 'complete'."""
 

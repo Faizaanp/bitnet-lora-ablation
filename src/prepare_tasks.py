@@ -27,6 +27,7 @@ Design notes
 import argparse
 import json
 import os
+import random
 import re
 
 TASK_TEMPLATE = (
@@ -283,6 +284,17 @@ def extraction_rows(examples, label_names, n, rng, drop_all_o=False):
     return rows, skipped
 
 
+def _seeded_indices(n_total, n, seed):
+    """Sorted deterministic random sample of n indices from range(n_total)."""
+    if n is None or int(n) >= int(n_total):
+        return list(range(int(n_total)))
+    n = int(n)
+    if n < 0:
+        raise ValueError("sample size must be non-negative")
+    rng = random.Random(int(seed))
+    return sorted(rng.sample(range(int(n_total)), n))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Build Phase-3 multi-task data")
     ap.add_argument("--output_dir", default="/content/data")
@@ -299,7 +311,7 @@ def main():
     rng = random.Random(args.seed)
     audit = {}
 
-    # --- extraction ---
+    # --- extraction --- (unchanged sampling; existing completed runs valid)
     ds = load_conll2003()
     labels = ds["train"].features["ner_tags"].feature.names
     tr, sk_tr = extraction_rows(list(ds["train"]), labels, args.max_train, rng,
@@ -316,19 +328,50 @@ def main():
                                                    for e in json.loads(r["gold"])["entities"]})}
 
     # --- classification ---
+    # E110: Banking77 is ordered by label; slicing [:n] covered only a subset
+    # of intents (40/77 train, 25/77 test). Use a seed-locked random sample of
+    # 5000 train rows and the FULL 3080-row test split per spec section 9.2.
     b = load_banking77()
     cats = b["train"].features["label"].names
-    def cls_rows(split, n):
-        idx = list(range(len(b[split])))[:n]
+
+    def cls_rows(split, n, seed):
+        idx = _seeded_indices(len(b[split]), n, seed)
         return [format_classification_example(b[split][i]["text"],
                                               cats[b[split][i]["label"]], cats)
                 for i in idx]
-    ctr, cte = cls_rows("train", args.max_train), cls_rows("test", args.max_test)
+
+    ctr = cls_rows("train", args.max_train, args.seed)
+    cte = cls_rows("test", None, args.seed)
+    n_train_labels = len({r["gold"] for r in ctr})
+    n_test_labels = len({r["gold"] for r in cte})
+    if n_train_labels != len(cats) or n_test_labels != len(cats):
+        raise SystemExit(
+            f"Banking77 sampling coverage failure: train sees {n_train_labels}/"
+            f"{len(cats)} labels, test sees {n_test_labels}/{len(cats)}; "
+            "refusing to write biased task data")
     write_jsonl(ctr, os.path.join(args.output_dir, "classification_train.jsonl"))
     write_jsonl(cte, os.path.join(args.output_dir, "classification_test.jsonl"))
     audit["classification"] = {"train": len(ctr), "test": len(cte),
-                               "n_labels": len(cats)}
+                               "n_labels": len(cats),
+                               "sampling_seed": int(args.seed),
+                               "train_sampling": "seeded random sample",
+                               "test_sampling": "full test split",
+                               "n_train_labels_seen": n_train_labels,
+                               "n_test_labels_seen": n_test_labels}
 
+    def _sha(path):
+        import hashlib
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    audit["files_sha256"] = {
+        name: _sha(os.path.join(args.output_dir, name))
+        for name in ("extraction_train.jsonl", "extraction_test.jsonl",
+                     "classification_train.jsonl", "classification_test.jsonl")
+    }
     with open(os.path.join(args.output_dir, "tasks_audit.json"), "w") as f:
         json.dump(audit, f, indent=2)
     print(json.dumps(audit, indent=2))

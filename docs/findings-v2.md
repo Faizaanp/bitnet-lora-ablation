@@ -1694,3 +1694,43 @@ _runs_backup to /content/runs_phase3, push latest code, run
 phase3_runner --stage all (skips the 3 completed jobs; resumes/restarts only
 in-flight r16_all), then phase3_report.py, final paper/abstract/conclusion,
 full tests/consistency, commit/push. Balance 138.91 CU (~50.9 GPU-h) remains.
+
+
+### 8.58 CRITICAL: Banking77 biased slice fixed; stale classification runs quarantined; Phase-3 restarted (E110, 2026-12-29 01:15)
+
+Independent review caught a serious Phase-3 data bug: src/prepare_tasks.py
+used `idx = list(range(len(split)))[:n]` for Banking77. The dataset is ordered
+by intent, so the old staging files had only 40/77 labels in train (5000) and
+25/77 in test (1000, exactly 40 each). All Phase-3 classification training
+done so far (3 complete + partial r16_all) was on biased data and cannot be
+used. Extraction data was unaffected (verified regenerated extraction files
+are byte-identical, sha 9abf71f8... train / 8fbc1267... test).
+
+Fix in src/prepare_tasks.py: `_seeded_indices` (sorted random.Random(seed).sample);
+Banking77 train = seeded random 5000 (seed 42), test = full 3080 split (spec
+9.2); audit records sampling_seed/train_sampling/test_sampling, seen label
+counts (must equal 77) and sha256 of all 4 JSONL; build fails if any label
+missing. New classification train: 5000 rows, 77/77 labels (min 19, max 103),
+sha 26382325...; full test 3080, 77/77 labels (40 each), sha 12aa34a4...;
+audit sha in results/v2/phase3_data_v2/tasks_audit.json (extraction files
+copied byte-identical). Local staged old data preserved in
+results/v2/phase3_data_staging (do not train on it); new data in
+results/v2/phase3_data_v2 and tar phase3_data_v2_20261229.tgz.
+
+Phase-3 runner guard added: stage_data validates audit certification
+(seed-locked random train, full test, seen labels == n_labels) and rebuilds
+or fails loudly instead of reusing stale audit. Eval rows now record
+`checkpoint_selection_basis` and best_checkpoint docstring clarifies Phase-3
+uses the final-epoch artifact (no per-epoch task-EX callback; config
+selection is on the val split). Tests 65 pass in phase3/prepare suites
+(adds sampling-coverage, full-test branch, audit-guard tests).
+
+Actions: killed Phase-3 runner/trainer at 01:05; moved remote old
+classification runs to /content/runs_phase3_stale_banking77/ and old
+classification data/task_splits to /content/data_stale_banking77/; moved
+local backup classification dirs to results/v2/phase3/_stale_banking77_backup/
+(no deletion); uploaded corrected data, prepare_tasks.py, phase3_runner.py,
+audit; relaunched Phase-3 at 01:12; it skipped the 8 completed extraction jobs
+and started classification/bitnet/r4_attn/seed42 on the corrected 4500/500
+random split. Python watcher PID 9184 re-armed with last_done=8. Old 3
+classification metrics removed from active backup count (8 extraction only).

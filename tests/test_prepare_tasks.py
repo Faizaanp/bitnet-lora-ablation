@@ -10,6 +10,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
@@ -99,6 +101,32 @@ class TestEntityPRF:
         g = [{"type": "PER", "text": "John  Smith"}]
         p = [{"type": "PER", "text": "John Smith"}]
         assert pt.entity_prf(g, p)["tp"] == 1
+
+
+class TestSampling:
+    def test_seeded_indices_deterministic_unique_bounded(self):
+        a = pt._seeded_indices(100, 20, 42)
+        b = pt._seeded_indices(100, 20, 42)
+        assert a == b and len(a) == 20 and len(set(a)) == 20
+        assert min(a) >= 0 and max(a) < 100 and a == sorted(a)
+        assert pt._seeded_indices(100, 20, 43) != a
+
+    def test_seeded_indices_none_or_large_returns_full_range(self):
+        assert pt._seeded_indices(10, None, 42) == list(range(10))
+        assert pt._seeded_indices(10, 99, 42) == list(range(10))
+
+    def test_seeded_sample_covers_ordered_labels(self):
+        # E110: Banking77 is ordered by label; a seeded random 5000 sample
+        # must cover all 77 labels whereas the old [:5000] slice covers <77.
+        labels = [f"l{i}" for i in range(77) for _ in range(130)]
+        idx = pt._seeded_indices(len(labels), 5000, 42)
+        assert len({labels[i] for i in idx}) == 77
+        assert len({labels[i] for i in range(5000)}) < 77
+        assert pt._seeded_indices(3080, None, 42) == list(range(3080))
+
+    def test_seeded_indices_rejects_negative(self):
+        with pytest.raises(ValueError):
+            pt._seeded_indices(10, -1, 42)
 
 
 class TestClassification:

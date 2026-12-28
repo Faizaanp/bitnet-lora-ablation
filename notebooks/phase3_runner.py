@@ -119,9 +119,13 @@ def run(cmd, timeout=None):
 
 
 def best_checkpoint(run_dir):
-    """Evaluate the best-val-EX epoch (E55: shared selector).
+    """Evaluation checkpoint for a finished Phase-3 run.
 
-    Kept as a thin wrapper so the Phase-3 code path and its tests stay readable.
+    Phase-3 has no per-epoch task-EX callback (the Spider val sample is not
+    applicable to extraction/classification), so ``select_eval_checkpoint``
+    falls through to the run's ``final/`` adapter (or latest complete
+    checkpoint). Configuration selection is done on the task validation split
+    by ``winner_configs``; no best-epoch selection is claimed.
     """
     path, _epoch, _ex = select_eval_checkpoint(run_dir)
     return path
@@ -155,12 +159,32 @@ def build_task_splits(task, data_dir, val_frac=0.1, seed=42):
     return {"task": task, "train": len(train), "val": len(val), "dir": out_dir}
 
 
+def _valid_phase3_audit(audit):
+    """True only for a seed-locked, all-label Phase-3 data audit (E110)."""
+    cls = (audit or {}).get("classification") or {}
+    n = cls.get("n_labels")
+    return bool(
+        n and cls.get("sampling_seed") is not None
+        and cls.get("train_sampling") == "seeded random sample"
+        and cls.get("test_sampling") == "full test split"
+        and cls.get("n_train_labels_seen") == n
+        and cls.get("n_test_labels_seen") == n)
+
+
 def stage_data():
     os.makedirs(DATA, exist_ok=True)
     out = os.path.join(DATA, "tasks_audit.json")
-    if os.path.isfile(out):
-        log(f"[skip] {out} exists")
-    else:
+    need_build = not os.path.isfile(out)
+    if not need_build:
+        try:
+            existing = json.load(open(out, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            existing = None
+        if not _valid_phase3_audit(existing):
+            log("[rebuild] stale/invalid tasks_audit.json (missing seed-locked "
+                "all-label Banking77 sampling metadata) — rebuilding data")
+            need_build = True
+    if need_build:
         rc = run([sys.executable, "-u", "src/prepare_tasks.py", "--output_dir", DATA])
         if rc != 0:
             FAILED.append(f"prepare_tasks rc={rc}")
@@ -171,7 +195,6 @@ def stage_data():
         FAILED.append("tasks_audit.json missing")
         log("[stop] prepare_tasks produced no tasks_audit.json")
         return False
-    log(json.dumps(json.load(open(out)), indent=2))
 
     missing = [t for t, cfg in TASKS.items()
                if not os.path.isfile(os.path.join(DATA, cfg["train"]))]
@@ -180,6 +203,14 @@ def stage_data():
         FAILED.append(f"missing task data: {', '.join(missing)}")
         log(f"[stop] task data missing for: {', '.join(missing)}")
         return False
+
+    audit = json.load(open(out, encoding="utf-8"))
+    if not _valid_phase3_audit(audit):
+        FAILED.append("invalid Banking77 sampling audit")
+        log("[stop] tasks_audit.json does not certify seeded all-label "
+            "Banking77 sampling (train 5000 + full 3080 test); refusing to run.")
+        return False
+    log(json.dumps(audit, indent=2))
 
     for task in TASKS:
         info = build_task_splits(task, DATA)
@@ -404,6 +435,9 @@ def stage_eval(max_examples=None, split="test"):
             task, model, tokenizer, model_type, examples)
 
         row = {"run": label, "task": task, "checkpoint": ckpt,
+               "checkpoint_selection_basis":
+                   "final-epoch artifact (Phase-3 has no per-epoch task-EX "
+                   "callback; config chosen on val split)",
                "split": split, "n_examples": len(examples),
                "model": parsed.get("model"), "rank": parsed.get("rank"),
                "mods": parsed.get("mods"), "seed": parsed.get("seed"),
