@@ -400,6 +400,7 @@ class TestEscapePathsTable:
         assert "unavailable" in md and "conversion failed" in md
         assert "49.5%" in md and "4900.0 MB" in md
         assert "int8 adapter" in md and "49.0%" in md
+        assert "HF fake-quant int8 adapter" in md and "no (HF only)" in md
         assert "300" in md and "Finalist subset EX: 50.0%" in md
 
     def test_renders_available_a3_cpu_memory_and_nonexact_a1(self):
@@ -428,6 +429,7 @@ class TestEscapePathsTable:
         md = pt.table_escape_paths(escape)
         assert "n/a (CPU)" in md
         assert "A1 is not bit-exact" in md
+        assert "n/r †" in md
         assert pt.PENDING not in md
 
     def test_renders_a1b_ternary_grid_variant(self):
@@ -455,8 +457,9 @@ class TestEscapePathsTable:
         }
         md = pt.table_escape_paths(escape)
         assert "A1b_ternary_grid_merge" in md
-        assert "18.7%" in md and "-17.0 pp" in md
+        assert "18.7% †derived" in md
         assert "0 symbol flips" in md
+        assert "not a measured run" in md
         assert "A1b merges into the dequantized ternary grid" in md
         assert pt.PENDING not in md
 

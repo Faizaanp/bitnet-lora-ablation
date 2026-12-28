@@ -18,6 +18,7 @@ Design
 import argparse
 import json
 import os
+import statistics
 
 PENDING = "PENDING"
 
@@ -294,11 +295,11 @@ def table_finalists(aggregate):
     return _table(["model", "full-dev EX", "full-dev EM", "seeds"], body)
 
 
-def table_significance(pair, pairs_all=None):
-    """Table 5: paired tests on the same 1034 dev examples."""
+def table_significance(pair, pairs_all=None, a3_pair=None):
+    """Table 5: paired tests on the same 1034 dev examples (plus A3 subset)."""
     header = ["comparison", "Δ EX", "95% CI", "bootstrap p",
               "randomization p"]
-    if not pair and not pairs_all:
+    if not pair and not pairs_all and not a3_pair:
         return _table(header, [["BitNet vs Qwen (paired)", PENDING,
                                 PENDING, PENDING, PENDING]])
     rows = []
@@ -327,7 +328,27 @@ def table_significance(pair, pairs_all=None):
                      "per-seed all <1e-4" if pairs_all.get("per_seed")
                      and all((p.get("randomization") or {}).get("p_value", 1) < 1e-4
                              for p in pairs_all["per_seed"]) else "see artifact"])
-    return _table(header, rows)
+    if a3_pair:
+        d = a3_pair.get("a3_vs_hf_finalist") or {}
+        b = d.get("bootstrap") or {}
+        r = d.get("randomization") or {}
+        delta = b.get("delta")
+        lo, hi = b.get("ci_low"), b.get("ci_high")
+        ci = (f"[{_fmt(lo * 100 if isinstance(lo, float) else None, 2, ' pp')}, "
+              f"{_fmt(hi * 100 if isinstance(hi, float) else None, 2, ' pp')}]"
+              if lo is not None and hi is not None else PENDING)
+        rows.append(["A3 TQ2_0 vs HF finalist (300 subset, cross-runtime †)",
+                     ("+" if isinstance(delta, float) and delta > 0 else "")
+                     + _fmt(delta * 100 if isinstance(delta, float) else None,
+                            2, " pp"), ci,
+                     "<1e-4" if b.get("p_value") == 0 else _fmt(b.get("p_value"), 4),
+                     "<1e-4" if r.get("p_value") == 0 else _fmt(r.get("p_value"), 4)])
+    table = _table(header, rows)
+    if a3_pair:
+        table += ("\n\n_† Cross-runtime descriptive comparison (qvac TQ2_0 CPU "
+                  "vs HF AutoBitLinear on the same 300 rows); no base-only "
+                  "TQ2_0 control, so not an adapter-superiority claim._")
+    return table
 
 
 def _short_layer(key):
@@ -341,8 +362,9 @@ def _short_layer(key):
 
 
 def table_engine_matrix(benchmarks):
-    """Table 6: engine matrix (same checkpoints, same prompts)."""
+    """Table 6: engine matrix (HF fine-tuned checkpoints; CPU TQ2_0 base ± LoRA)."""
     rows = []
+    valid_notes = []
     for path, data in sorted(benchmarks.items()):
         s = (data or {}).get("summary", {})
         mem = (s.get("peak_memory_gb") or {}).get("mean")
@@ -355,22 +377,44 @@ def table_engine_matrix(benchmarks):
         # PENDING/visible until measured.
         j_s = "n/a (CPU)" if cpu else _fmt(s.get("j_per_prompt"), 2, " J")
         tj_s = "n/a (CPU)" if cpu else _fmt(s.get("tokens_per_joule"), 3)
+        ttft_val = (s.get("first_token_latency_ms") or {}).get("mean")
+        prefill_val = (s.get("prefill_tok_s") or {}).get("mean")
+        n_cell = s.get("num_examples", PENDING)
+        per_example = (data or {}).get("per_example") or []
+        if str(path).startswith("llamacpp") and per_example:
+            good = [r for r in per_example
+                    if float(r.get("input_tokens") or 0) > 0
+                    and float(r.get("ttft_ms") or 0) > 0
+                    and float(r.get("prefill_tok_s") or 0) > 0]
+            if good:
+                ttft_val = statistics.mean(float(r["ttft_ms"]) for r in good)
+                prefill_val = statistics.mean(
+                    float(r["prefill_tok_s"]) for r in good)
+                n_cell = (f"{s.get('num_examples', len(per_example))} "
+                          f"({len(good)} valid TTFT)")
+                valid_notes.append(f"{path}: {len(good)}/{len(per_example)}")
         rows.append([
             path,
             s.get("model_type", PENDING),
             _fmt((s.get("decode_tok_s") or {}).get("mean"), 1),
-            _fmt((s.get("prefill_tok_s") or {}).get("mean"), 1),
-            _fmt((s.get("first_token_latency_ms") or {}).get("mean"), 0, " ms"),
+            _fmt(prefill_val, 1),
+            _fmt(ttft_val, 0, " ms"),
             mem_s,
             j_s,
             tj_s,
-            s.get("num_examples", PENDING),
+            n_cell,
         ])
     header = ["path", "model", "decode tok/s", "prefill tok/s", "TTFT",
               "peak mem", "J/prompt", "tok/J", "n"]
     if not rows:
         return _table(header, [[PENDING] * len(header)])
-    return _table(header, rows)
+    table = _table(header, rows)
+    if valid_notes:
+        table += ("\n\n_llama.cpp TTFT/prefill means exclude rows where the "
+                  "prompt perf line was missing (zero prompt tokens/TTFT); "
+                  "valid rows: " + ", ".join(valid_notes) + ". Decode means "
+                  "use all rows._")
+    return table
 
 
 def table_adapter_gap(gap):
@@ -422,19 +466,23 @@ def table_adapter_gap(gap):
 def _escape_row(key, d, finalist_ex):
     """One escape-path table row from a stage_escape path payload."""
     d = d or {}
+    ex_suffix = ""
+    delta_override = None
     if key.startswith("A1b"):
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy",
                    (d.get("subset_ex") or {}).get("execution_accuracy"))
-        fmt = "ternary grid"
-        elig = "yes"
+        fmt = "ternary grid (analytic)"
+        elig = "yes (derived)"
         bytes_s = "base GGUF"
         ms = "n/a (derived)"
-        mem = (_fmt(s.get("peak_gpu_mem_gb"), 2, " GB") if s
-               else "n/a (derived)")
-        note = ("0 symbol flips: merge into dequantized ternary base "
-                f"({d.get('changed_entries', 0)} changed entries; "
-                "margin<1); equals zero-shot base predictions")
+        mem = "n/a (derived)"
+        ex_suffix = " †derived"
+        delta_override = "—"
+        note = ("analytic endpoint, not a measured run: "
+                f"0 symbol flips ({d.get('changed_entries', 0)} changed "
+                "entries; margin<1) means merged model equals base by "
+                "construction; EX = zero-shot base on same 300 rows")
     elif key.startswith("A1"):
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy",
@@ -452,7 +500,7 @@ def _escape_row(key, d, finalist_ex):
         else:
             note = (f"not exact: {changed}/{d.get('total_entries')} entries "
                     f"changed ({_fmt((frac or 0) * 100, 2, '%')}); empirical "
-                    "eval of merged model")
+                    "merged-model eval (corrected online WeightQuant scale)")
         mb = d.get("merged_bytes") or (d.get("merge") or {}).get("merged_bytes")
         bytes_s = (_fmt(mb / 1e6 if isinstance(mb, (int, float)) else None,
                         1, " MB") if mb else
@@ -486,8 +534,10 @@ def _escape_row(key, d, finalist_ex):
         bytes_s = _fmt(d.get("lora_bytes"), 0, " B")
         ms = _fmt(d.get("e2e_ms_per_example"), 1, " ms")
         mem = "n/a (CPU)"
-        note = ("runtime adapter on optimized ternary base; e2e includes "
-                "per-example process start/model load; see Table 6 decode tok/s")
+        delta_override = "n/r †"
+        note = ("runtime adapter on optimized ternary base; cross-runtime "
+                "vs HF finalist (different activation quantization/stopping); "
+                "e2e includes per-process start/model load; see Table 6")
     else:  # A4
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy")
@@ -495,20 +545,22 @@ def _escape_row(key, d, finalist_ex):
         if bits is None:
             digits = "".join(ch for ch in key.rsplit("int", 1)[-1] if ch.isdigit())
             bits = digits or "?"
-        fmt = f"int{bits} adapter"
-        elig = "via A3"
+        fmt = f"HF fake-quant int{bits} adapter"
+        elig = "no (HF only)"
         qb = d.get("quantized_bytes")
         bytes_s = _fmt(qb / 1e6 if isinstance(qb, (int, float)) else None, 1, " MB")
         t = s.get("eval_time_sec")
         tot = s.get("total_examples")
         ms = _fmt(t / tot * 1000 if t and tot else None, 1, " ms")
         mem = _fmt(s.get("peak_gpu_mem_gb"), 2, " GB")
-        note = (f"relative adapter error {_fmt(d.get('relative_error'), 4)}; "
-                "bytes = theoretical packed size (fake-quant eval)")
+        note = (f"HF fake-quantized adapter (not TQ2_0 runtime); relative "
+                f"error {_fmt(d.get('relative_error'), 4)}; bytes = theoretical "
+                "packed size")
     delta = (ex - finalist_ex) if (isinstance(ex, (int, float))
                                    and isinstance(finalist_ex, (int, float))) else None
-    return [key, fmt, _fmt(ex, 1, "%"), _fmt(delta, 1, " pp"), bytes_s, ms,
-            mem, elig, note]
+    ex_s = _fmt(ex, 1, "%") + ex_suffix
+    delta_s = delta_override if delta_override is not None else _fmt(delta, 1, " pp")
+    return [key, fmt, ex_s, delta_s, bytes_s, ms, mem, elig, note]
 
 
 def table_escape_paths(escape):
@@ -543,9 +595,11 @@ def table_escape_paths(escape):
     cap = (f"\n\n_Subset: {sub.get('n', '?')} Spider dev examples, seed "
            f"{sub.get('seed', '?')} (manifest sha256 "
            f"{str(sub.get('subset_sha256', '?'))[:12]}…). Finalist subset EX: "
-           f"{_fmt(finalist_ex, 1, '%')}. {a1_note}; A3 is "
-           f"reported only if adapter→GGUF conversion is verified, otherwise "
-           f"unavailable (spec §12 fallback A2+A4)._")
+           f"{_fmt(finalist_ex, 1, '%')}. {a1_note}. † A3 is cross-runtime "
+           "(qvac TQ2_0 CPU, patched ReLU² FFN, different activation "
+           "quantization/stopping) so its Δ is descriptive and not an adapter "
+           "effect; no base-only TQ2_0 control on the 300 rows was run. A4 is "
+           "HF fake-quantization, not a TQ2_0 runtime measurement._")
     return _table(header, rows) + cap
 
 
@@ -598,6 +652,8 @@ def build_all(results_dir):
     agg = _load(os.path.join(results_dir, "b2", "seed_aggregate.json"))
     pair = _load(os.path.join(results_dir, "b2", "stats_pair_best_qwen.json"))
     pairs_all = _load(os.path.join(results_dir, "b2", "stats_pairs_all.json"))
+    a3_pair = _load(os.path.join(results_dir, "escape_a3",
+                                 "paired_a3_vs_finalist.json"))
     escape = _load(os.path.join(results_dir, "escape_paths.json"))
     a1b = _load(os.path.join(results_dir, "escape_a1b_ternary_grid.json"))
     if escape and a1b:
@@ -654,13 +710,15 @@ def build_all(results_dir):
         "table4_finalists.md": ("## Table 4 — Finalists on full Spider dev (n=1034)\n\n"
                                 + table_finalists(agg)),
         "table5_significance.md": ("## Table 5 — Paired significance tests\n\n"
-                                   + table_significance(pair, pairs_all)),
-        "table6_engines.md": ("## Table 6 — Engine matrix (same checkpoints)\n\n"
+                                   + table_significance(pair, pairs_all, a3_pair)),
+        "table6_engines.md": ("## Table 6 — Engine matrix (HF fine-tuned "
+                              "checkpoints; llama.cpp TQ2_0 base ± runtime "
+                              "LoRA)\n\n"
                               + table_engine_matrix(bench)
-                              + "\n\n_Note: `llamacpp_bitnet` is a CPU-only "
-                                "TQ2_0 path; the benchmark artifact times the "
-                                "base GGUF without an adapter (timing only) "
-                                "unless an A3 runtime-LoRA artifact is present. "
+                              + "\n\n_Note: `llamacpp_bitnet` and "
+                                "`llamacpp_bitnet_lora` are CPU-only TQ2_0 "
+                                "paths (base GGUF and base + runtime LoRA GGUF "
+                                "respectively). "
                                 "llama.cpp rows use greedy decoding (`--temp 0 "
                                 "--seed 42`) and fixed-length generation without "
                                 "SQL stop strings, so their e2e latency is not "

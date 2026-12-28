@@ -163,6 +163,7 @@ def compute_metrics(calls: list) -> dict:
     ttft, decode, prefill, e2e, peak = [], [], [], [], []
     total_generated = 0
     total_input = 0
+    n_valid_ttft = 0
     for i, call in enumerate(calls):
         missing = [
             k for k in ("ttft_ms", "decode_tokens", "decode_seconds",
@@ -172,10 +173,18 @@ def compute_metrics(calls: list) -> dict:
         if missing:
             raise KeyError(f"call {i} missing keys: {missing}")
         dec_rate, pre_rate, end_to_end = _call_rates(call)
-        ttft.append(call["ttft_ms"])
+        # E108/E111: llm.cpp sometimes omits the prompt perf line; calls with
+        # zero prompt tokens make TTFT/prefill unmeasurable. Do not let those
+        # silent zeros drag down published means; count valid rows instead.
+        has_prefill = (float(call.get("prefill_tokens") or 0) > 0
+                       and float(call.get("prefill_seconds") or 0) > 0
+                       and float(call.get("ttft_ms") or 0) > 0)
+        if has_prefill:
+            ttft.append(call["ttft_ms"])
+            prefill.append(pre_rate)
+            e2e.append(end_to_end)
+            n_valid_ttft += 1
         decode.append(dec_rate)
-        prefill.append(pre_rate)
-        e2e.append(end_to_end)
         peak.append((call.get("peak_mem_mb") or 0.0) / 1024.0)
         total_generated += int(call["decode_tokens"])
         total_input += int(call["prefill_tokens"])
@@ -187,6 +196,8 @@ def compute_metrics(calls: list) -> dict:
         "e2e_ms": _summarize(e2e),
         "peak_memory_gb": _summarize(peak),
         "n_calls": len(calls),
+        "n_valid_ttft": n_valid_ttft,
+        "n_invalid_ttft": len(calls) - n_valid_ttft,
         "total_generated_tokens": total_generated,
         "total_input_tokens": total_input,
     }

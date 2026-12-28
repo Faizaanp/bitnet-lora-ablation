@@ -37,7 +37,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 18.7%, A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0%**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **stopped 2026-12-27 00:28** at user request: 3/24 training jobs complete (extraction/bitnet seed42: r4_attn, r4_all, r16_attn); job 4 r16_all at 370/1126; all run weights + artifacts bundled/hash-verified; resume from `docs/findings-v2.md` §8.57 |
+| Phase-3 multi-task transfer | **in flight 2026-12-29** (classification restarted after Banking77 sampling fix E110): 8 completed extraction grid jobs preserved; classification grid running on seed-locked random 5,000 train (all 77 labels) + full 3,080 test; winners/evals pending |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -133,7 +133,7 @@ zero-shot base 18.67%):
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: 3/24 training jobs complete (extraction/bitnet seed42 r4_attn, r4_all, r16_attn), 4th at 370/1126 when stopped 2026-12-27 00:28; bundles verified locally and session terminated (balance 138.91 CU). See `docs/findings-v2.md` §8.57 for resume steps and Tables 10–11 are pending.
+- Phase-3 multi-task transfer: corrected Banking77 data (seed-locked random 5,000 train with all 77 labels; full 3,080 test); 8 completed extraction grid jobs preserved, classification grid restarted 2026-12-29, winners/evals pending (§8.57–8.59).
 
 ## Repository layout
 

@@ -1734,3 +1734,40 @@ audit; relaunched Phase-3 at 01:12; it skipped the 8 completed extraction jobs
 and started classification/bitnet/r4_attn/seed42 on the corrected 4500/500
 random split. Python watcher PID 9184 re-armed with last_done=8. Old 3
 classification metrics removed from active backup count (8 extraction only).
+
+
+### 8.59 External review fixes: TTFT zero rows, honest A3/A4/A1b labels, r16 caveats, A3 paired test (E111, 2026-12-29)
+
+Addressed the independent review while Phase-3 classification retrains on
+corrected Banking77 data:
+- benchmark_engines.compute_metrics now excludes invalid llama.cpp rows
+  (zero prompt tokens/TTFT) from TTFT/prefill/e2e means and records
+  n_valid_ttft/n_invalid_ttft; test added. Existing artifacts post-processed in
+  Table 6 (no rerun): base prefill 30.3 tok/s, TTFT 8386 ms, 184/200 valid;
+  A3 LoRA prefill 27.3, TTFT 3294 ms, 135/200 valid; decode means unchanged.
+  Table 6 title corrected to HF checkpoints + TQ2_0 base ± runtime LoRA and
+  surfaces valid counts.
+- Table 9 honesty: A3 Δ changed to n/r † with cross-runtime footnote (qvac
+  TQ2_0 CPU vs HF AutoBitLinear, different activation quant/token budget; no
+  base-only TQ2_0 control on 300 rows); A1b marked 18.7% †derived, Δ — and note
+  "analytic endpoint, not a measured run"; A4 relabeled "HF fake-quant int8/4
+  adapter", TQ2_0 eligible "no (HF only)", theoretical packed bytes.
+- A3 paired comparison artifact created (paired_a3_vs_finalist.json, manifest
+  order verified 300/300 gold match): A3 vs HF finalist subset 135 vs 107/300,
+  Δ +9.33 pp, 95% CI [+4.67,+14.00], bootstrap/randomization p<1e-4
+  (discordant 41 vs 13); A3 vs zero-shot 135 vs 56, Δ +26.33 pp CI
+  [+20.67,+32.33]. Added as a clearly marked cross-runtime row in Table 5.
+- Paper updated: Abstract/§3.7/§4.3/§4.6/§4.7/Limitations 8-10/Conclusion
+  reflect A1b derived, A4 HF-only, A3 cross-runtime descriptive, TTFT valid n,
+  and no base-only control. Paper wording softened on r16/r32 (curve-selected
+  r32 only; Stage-A re-eval r16 55 > r32 49; r16 no full-dev eval): abstract,
+  §3.1, §4.2 table/footnote/text. Stale lines fixed: §3.5 Stage E complete,
+  §3.7 heading r32 finalist, §4.1 3 HF/2 llama rows + rank row, §4.7 Banking77
+  corrected data + final-epoch checkpoint disclosure + 200-example subset.
+- Banking77 sampling fix/guard committed in 2fd1ac0 (E110); old staged data
+  kept local for provenance; corrected data in results/v2/phase3_data_v2 and
+  phase3_data_v2_20261229.tgz; remote Phase-3 restarted 01:12 on 4500/500
+  random split (all 77 labels), skipping 8 extraction jobs.
+- Tests 379 passing (new sampling coverage, audit guard, zero-row benchmark
+  exclusion tests); paper test count updated. Regenerated Tables 5/6/9 (0
+  PENDING); consistency checker passes.

@@ -217,8 +217,19 @@ def test_compute_metrics_known_values():
 def test_compute_metrics_single_call_zero_std_and_zero_rates():
     m = be.compute_metrics([_call(0.0, 0, 0.0, 0, 0.0)])
     assert m["ttft_ms"]["std"] == 0.0
-    assert m["decode_tok_s"]["mean"] == 0.0
     assert m["prefill_tok_s"]["mean"] == 0.0
+    assert m["n_valid_ttft"] == 0 and m["n_invalid_ttft"] == 1
+
+
+def test_compute_metrics_excludes_invalid_prefill_rows_from_ttft_means():
+    good = _call(100.0, 10, 1.0, 50, 0.1)
+    bad = _call(0.0, 10, 1.0, 0, 0.0)
+    m = be.compute_metrics([good, bad, bad])
+    assert m["n_calls"] == 3
+    assert m["n_valid_ttft"] == 1 and m["n_invalid_ttft"] == 2
+    assert m["ttft_ms"]["mean"] == pytest.approx(100.0)
+    assert m["prefill_tok_s"]["mean"] == pytest.approx(500.0)
+    assert m["decode_tok_s"]["mean"] == pytest.approx(10.0)
 
 
 def test_compute_metrics_rejects_empty():
