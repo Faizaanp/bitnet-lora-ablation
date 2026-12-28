@@ -1771,3 +1771,44 @@ corrected Banking77 data:
 - Tests 379 passing (new sampling coverage, audit guard, zero-row benchmark
   exclusion tests); paper test count updated. Regenerated Tables 5/6/9 (0
   PENDING); consistency checker passes.
+
+
+
+### 8.60 Stop 2026-12-29 (Phase-3 corrected Banking77 in flight; E112)
+
+User requested stop for the day at 2026-12-29 ~01:28 local. Full stop
+protocol executed:
+
+- Local workers killed first (Python watcher PID 9184, no local
+  watcher/waiter processes left).
+- Remote jobs stopped at 2026-12-28T19:58:51Z; stop log confirms 0 processes
+  for phase3_runner/train_bitnet/train_qwen/prepare_tasks/phase2_runner/
+  benchmark_engines/llama-cli/escape_paths/evaluate_spider. Active
+  classification_bitnet_r4_attn_seed42 was at step 380/1126 (34%, ~29:23
+  elapsed, loss 0.6884) on corrected 4500/500 split; 8 extraction grid jobs
+  complete (metrics preserved). The 4 older biased classification runs remain
+  quarantined in /content/runs_phase3_stale_banking77 and locally in
+  results/v2/phase3/_stale_banking77_backup.
+- Bundles created on remote and verified by SHA-256 locally under
+  results/v2/_download/20261229:
+  - phase3_runs_20261229.tgz: 3,230,252,398 B, sha256
+    929f96a886eea42ffead9d1f16bab4b2da05d1b5331ce6a0f22ed20a8010cc07
+    (active /content/runs_phase3: 8 extraction runs + partial classification
+    run weights).
+  - artifacts_20261229.tgz: 1,119,908 B, sha256
+    04a27fc8d932822b77abf549611f8df4ff58fd07986af6747d0b242081f854d6
+    (results + corrected extraction/classification JSONLs + tasks_audit.json).
+  - No Phase-2 adapters existed on this runtime, so no all_weights bundle.
+- Local ingestion: artifacts extracted and copied into results/v2; phase3 runs
+  extracted and merged into results/v2/phase3/_runs_backup (8 completed
+  extraction metrics + partial classification run).
+- Session terminated: colab stop confirmed; 0 active sessions, 0 assignments,
+  usage rate 0.00 CU/h, balance 106.50 CU.
+- Stop state: results/v2/stop_state_20261229.json. Repo committed/pushed.
+- Resume: start fresh L4 (IPv4 forced), setup runtime, upload corrected task
+  data from results/v2/phase3_data_v2_20261229.tgz (or _download/20261229
+  artifacts), restore /content/runs_phase3 from phase3_runs_20261229.tgz,
+  sync latest repo, launch notebooks/phase3_runner.py --stage all (completed
+  extraction jobs skipped, partial classification resumes from checkpoint),
+  finish remaining 7 classification grid + 8 winner seeds + val/test/zero-shot
+  evals, then tools/phase3_report.py -> Tables 10-11 and paper sections.
