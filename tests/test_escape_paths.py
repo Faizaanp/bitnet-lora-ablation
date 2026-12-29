@@ -128,6 +128,43 @@ def test_a1_detects_surviving_delta(tmp_path):
     assert res["changed_entries"] > 0
 
 
+def test_a3_eval_subset_labels_base_only_vs_lora(tmp_path, monkeypatch):
+    """E114: lora_path=None must produce distinct base-only provenance."""
+    import subprocess
+    import evaluate_spider
+    import sql_logic
+    subset = tmp_path / "subset.jsonl"
+    subset.write_text(json.dumps({
+        "prompt": "### SQL:\n", "db_id": "x",
+        "gold_sql": "SELECT 1"}) + "\n", encoding="utf-8")
+
+    class _Done:
+        returncode = 0
+        stdout = b"SELECT 1;\n\n[ Prompt: 1 t/s | Generation: 1 t/s ]\n"
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: _Done())
+    monkeypatch.setattr(sql_logic, "extract_sql", lambda text: "SELECT 1")
+    monkeypatch.setattr(evaluate_spider, "build_db_path_map", lambda dirs: {})
+    monkeypatch.setattr(evaluate_spider, "execution_match",
+                        lambda p, g, d: True)
+    monkeypatch.setattr(evaluate_spider, "exact_match", lambda p, g: True)
+
+    out_base = tmp_path / "base"
+    s = ep.a3_eval_subset("bin", "m.gguf", None, subset, str(tmp_path),
+                          out_base)
+    assert s["path"] == "A3_base_only_llamacpp"
+    assert s["lora"] is None and s["lora_bytes"] is None
+    assert s["execution_accuracy"] == 100.0
+    assert (out_base / "eval_summary_subset300.json").is_file()
+
+    lora = tmp_path / "lora.gguf"
+    lora.write_bytes(b"abc")
+    s2 = ep.a3_eval_subset("bin", "m.gguf", str(lora), subset,
+                           str(tmp_path), tmp_path / "lora")
+    assert s2["path"] == "A3_runtime_lora_llamacpp"
+    assert s2["lora_bytes"] == 3
+
+
 def test_parse_llamacpp_generation_truncated_and_short():
     prompt = "### Task: Generate SQL\n\n### SQL:\n"
     long_out = ("banner\n\n> ### Task: Generate SQL\n\n### Database Schema:\n"

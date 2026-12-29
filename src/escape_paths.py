@@ -457,7 +457,10 @@ def parse_llamacpp_generation(stdout, prompt):
 
 def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
                    max_new_tokens=128, ctx=1024, threads=2):
-    """A3: evaluate llama.cpp TQ2_0 + runtime LoRA on the escape subset."""
+    """A3: evaluate llama.cpp TQ2_0 ± runtime LoRA on the escape subset.
+
+    With ``lora_path=None`` this is the base-only TQ2_0 control (E114).
+    """
     import subprocess
     import time
     from pathlib import Path
@@ -520,7 +523,8 @@ def a3_eval_subset(binary, gguf_path, lora_path, subset_jsonl, db_dir, out_dir,
                   f"({ex_correct / (i + 1) * 100:.1f}%)", flush=True)
     n = len(examples)
     summary = {
-        "path": "A3_runtime_lora_llamacpp",
+        "path": ("A3_runtime_lora_llamacpp" if lora_path
+                 else "A3_base_only_llamacpp"),
         "binary": str(binary), "gguf": str(gguf_path),
         "lora": str(lora_path) if lora_path else None,
         "eval_jsonl": str(subset_jsonl),
