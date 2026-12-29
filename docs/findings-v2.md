@@ -1917,3 +1917,49 @@ Phase-3 at this point: job2 classification_bitnet_r4_all_seed42 completed
 (metrics=10; watcher backup ok done=10); job3 classification_bitnet_r16_attn
 running at 718/1126 (64%, 13:25 UTC), balance 94.55 CU, session cap ~09:03 UTC
 Dec 30.
+
+
+
+### 8.63 Stop 2026-12-30 (Phase-3 14/16 grid done + partial qwen r16_attn; E115)
+
+User requested stop at 2026-12-30 ~00:28 local (2026-12-29 ~18:58 UTC).
+
+- Local workers stopped first: Phase-3 watcher PIDs 9524/3360 (plus a lingering
+  duplicate) and local waiter loops killed; no local watcher/ssh/scp processes
+  left.
+- Remote stop log /content/stop_20261230.log: stop start 2026-12-29T19:01:32Z,
+  stop done 19:04:15Z; left counts 0 for phase3_runner, train_bitnet,
+  train_qwen, prepare_tasks, phase2_runner, benchmark_engines, llama-cli,
+  escape_paths, evaluate_spider.
+- Progress at stop: 14/16 seed-42 grid jobs have metrics.json (8 extraction +
+  classification bitnet r4_attn/r4_all/r16_attn/r16_all + qwen r4_attn/r4_all);
+  active job classification_qwen_4bit_r16_attn_seed42 was killed at 1026/1126
+  steps (91%, epoch 1.812, loss 0.0627, elapsed 49:18); retained checkpoints
+  checkpoint-800/900/1000; remaining after resume: finish qwen r16_attn from
+  checkpoint-1000, train qwen r16_all, then 8 winner-seed jobs, val/test evals,
+  4 zero-shot jobs, phase3_report.py -> Tables 10-11 and final paper sections.
+  15 run dirs in active backup; 14 metrics.
+- Bundles created remotely and verified locally under
+  results/v2/_download/20261230/:
+  - phase3_runs_20261230.tgz: 2,338,760,446 B, sha256
+    58f4f8d6fe81e4a003e0e0a1048ba53c4ee6b6758e15d40bf34639c84447c38c
+    (423 entries; runs_phase3 including all run weights/checkpoints).
+  - artifacts_20261230.tgz: 1,172,654 B, sha256
+    c0f72f1ec29ae485a52635b74d66736989ec517ab862457b0b9da8440dabc332
+    (16 entries: phase3.log, escape_a3_base/*, zero_shot_bitnet_robust_rescore,
+    corrected data + dev_subset_300 + manifests/tasks_audit).
+  - No all_weights bundle: no /content/runs (Phase-2 adapters) existed on this
+    fresh runtime; all Phase-3 run weights are in phase3_runs_20261230.tgz.
+- Local ingestion: artifacts extracted and copied into results/v2; runs
+  extracted (423 entries) and merged into results/v2/phase3/_runs_backup
+  (15 dirs, 14 metrics; partial qwen r16_attn has checkpoint-800/900/1000).
+- Session terminated via colab stop: 0 active sessions, 0 assignments,
+  0.00 CU/h, balance 78.85 CU. Stop state written to
+  results/v2/stop_state_20261230.json. Repo committed/pushed.
+- Resume: new L4 (CLI allocation or web UI + tools/adopt_web_session.py, IPv4
+  forced), setup_runtime, upload corrected task data (results/v2/phase3_data_v2
+  or artifacts_20261230.tgz), restore /content/runs_phase3 from
+  phase3_runs_20261230.tgz, sync latest repo zip (commit after 369e5ed), launch
+  notebooks/phase3_runner.py --stage all; it skips 14 complete grid jobs and
+  resumes classification_qwen_4bit_r16_attn_seed42 from checkpoint-1000, then
+  qwen r16_all, winners (seeds 123/456), evals, zero-shot, report.
