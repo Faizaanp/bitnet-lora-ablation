@@ -37,7 +37,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 18.7%, A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0%**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **stopped 2026-12-29 ~01:35** at user request: 8 completed extraction grid jobs preserved (corrected data); classification restarted on fixed Banking77 at `classification/bitnet/r4_attn` 380/1126 (34%); bundles hash-verified; resume from `docs/findings-v2.md` §8.60 |
+| Phase-3 multi-task transfer | **resumed 2026-12-29 09:22Z on L4** (adopted web session `gpu-l4-s-ase1b1-37zfk3nyf3qv0`): 8 extraction grid jobs skipped, classification `bitnet/r4_attn` training resumed from `checkpoint-300` (301/1126 at launch); corrected Banking77 data restored/verified; watcher running (§8.61) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -133,7 +133,7 @@ zero-shot base 18.67%):
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: stopped 2026-12-29 at user request; corrected Banking77 data (seed-locked random 5,000 train with all 77 labels; full 3,080 test); 8 completed extraction grid jobs + partial classification run (`r4_attn` 380/1126) preserved and bundled; resume from `docs/findings-v2.md` §8.60.
+- Phase-3 multi-task transfer: resumed 2026-12-29 09:22Z on L4; corrected Banking77 data restored/verified; 8 completed extraction grid jobs skipped; classification `bitnet/r4_attn` resumed from `checkpoint-300`; watcher running (§8.60–8.61).
 
 ## Repository layout
 

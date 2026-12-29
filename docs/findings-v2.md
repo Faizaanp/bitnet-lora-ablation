@@ -1812,3 +1812,39 @@ protocol executed:
   extraction jobs skipped, partial classification resumes from checkpoint),
   finish remaining 7 classification grid + 8 winner seeds + val/test/zero-shot
   evals, then tools/phase3_report.py -> Tables 10-11 and paper sections.
+
+
+
+### 8.61 Resume 2026-12-29 09:22Z on L4 (E113)
+
+User opened a fresh Colab web UI session on L4 after a T4 misfire was declined
+(L4-only protocol; CLI `colab new --gpu L4` again returned "Allocation refused
+(precondition failed)"). Web-created assignment `gpu-l4-s-ase1b1-37zfk3nyf3qv0`
+adopted via tools/adopt_web_session.py (system Python, IPv4 force); verified
+NVIDIA L4 23034 MiB, fresh /content, balance ~106 CU.
+
+Restore (all hashes verified against local):
+- rebuilt conferencepaper.zip (141 files, sha 90cd43f71489eb19...) containing
+  commit 83a2697; uploaded zip + setup_runtime.sh + kaggle.json; setup_runtime
+  completed 09:18:42Z (deps import torch 2.14.1+cu130 CUDA True; Spider 166 DBs;
+  /content/data spider splits/audit).
+- uploaded corrected task data from results/v2/phase3_data_v2: extraction
+  train/test sha 9abf71f8.../8fbc1267..., Banking77 train/test sha 26382325.../
+  12aa34a4..., tasks_audit sha 49540f0c...; all five match local exactly.
+- restored slim Phase-3 runs tarball (401,292,296 B; 8 completed extraction runs
+  with metrics + final adapters, plus partial classification run with
+  checkpoint-100/200/300); verified 9 run dirs, 8 metrics, 8 final dirs,
+  phase3_runner.py sha f9ef1d82... and prepare_tasks.py sha 51d24a7b... match
+  local commit.
+- phase3_runner --stage plan: data_ready both true, blocked_by_training false.
+  First launch was refused by a false-positive `training_active()` because the
+  ssh wrapper command line itself contained the grep patterns (pgrep -f);
+  relaunched with a clean ssh command (no pattern strings), PID 5521.
+- Log confirms 8 `[skip] extraction_* done`, then classification
+  bitnet/r4_attn resumed from checkpoint-300 on corrected 4500/500 split.
+- Python watcher PID 5344 armed (temp watch_phase3_py.py, last_done=8); local
+  _runs_backup holds 8 extraction runs + partial classification.
+
+Remaining after resume: finish classification grid (bitnet r4_attn resumed,
+then r4_all/r16_attn/r16_all + 4 qwen), eval-val + winner seeds 123/456 + test
+eval + zero-shot, then phase3_report.py and Tables 10-11/paper.
