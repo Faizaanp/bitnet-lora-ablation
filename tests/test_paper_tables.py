@@ -103,6 +103,31 @@ class TestSignificanceTable:
     def test_pending_without_pair(self):
         assert pt.PENDING in pt.table_significance(None)
 
+    def test_a3_same_runtime_base_control_row(self):
+        ab = {"a3_lora_vs_base": {
+            "bootstrap": {"delta": 0.35, "ci_low": 0.28, "ci_high": 0.42,
+                          "p_value": 0.0},
+            "randomization": {"p_value": 0.0}}}
+        md = pt.table_significance(None, None, None, ab)
+        assert "A3 LoRA vs TQ2_0 base (same runtime, 300 subset)" in md
+        assert "+35.00 pp" in md and "[28.00 pp, 42.00 pp]" in md
+        assert "<1e-4" in md
+        assert "same-runtime paired comparison" in md
+
+    def test_a3_same_runtime_caption_mentions_base_control(self):
+        ab = {"a3_lora_vs_base": {
+            "bootstrap": {"delta": 0.35, "ci_low": 0.28, "ci_high": 0.42,
+                          "p_value": 0.0},
+            "randomization": {"p_value": 0.0}}}
+        a3 = {"a3_vs_hf_finalist": {
+            "bootstrap": {"delta": 0.093, "ci_low": 0.046, "ci_high": 0.14,
+                          "p_value": 0.0},
+            "randomization": {"p_value": 0.0}}}
+        md = pt.table_significance(None, None, a3, ab)
+        assert "A3 TQ2_0 vs HF finalist" in md
+        assert "isolating the adapter effect" in md
+        assert "no base-only TQ2_0 control" not in md
+
 
 class TestEngineTable:
     def test_renders_benchmark_schema(self):
@@ -357,6 +382,35 @@ def test_zero_shot_table_renders_summaries(tmp_path):
     assert md.count(pt.PENDING) >= 3          # qwen row still missing
 
 
+def test_zero_shot_table_renders_fence_aware_rescore(tmp_path):
+    d = tmp_path / "b2" / "zero_shot_bitnet"
+    d.mkdir(parents=True)
+    (d / "eval_summary_dev.json").write_text(json.dumps(
+        {"execution_accuracy": 20.6, "exact_match": 3.87,
+         "total_examples": 1034}))
+    q = tmp_path / "b2" / "zero_shot_qwen_4bit"
+    q.mkdir(parents=True)
+    (q / "eval_summary_dev.json").write_text(json.dumps(
+        {"execution_accuracy": 51.74, "exact_match": 10.15,
+         "total_examples": 1034}))
+    (tmp_path / "b2" / "zero_shot_bitnet_robust_rescore.json").write_text(
+        json.dumps({
+            "strict_execution_accuracy": 20.6,
+            "strict_exact_match": 3.87,
+            "robust_execution_accuracy": 23.89,
+            "robust_exact_match": 4.06,
+            "changed_predictions": 214,
+            "subset300": {"n": 300, "strict_ex": 56, "robust_ex": 72,
+                          "strict_em": 14, "robust_em": 15},
+        }))
+    md = pt.table_zero_shot(str(tmp_path))
+    assert "full-dev EX (fence-aware)" in md
+    assert "23.9%" in md and "4.1%" in md and "20.6%" in md
+    assert "56/300" in md and "72/300" in md
+    assert "Qwen base has 0 fences" in md
+    assert pt.PENDING not in md
+
+
 def test_zero_shot_table_pending_when_absent(tmp_path):
     md = pt.table_zero_shot(str(tmp_path))
     assert md.count(pt.PENDING) == 6
@@ -430,6 +484,36 @@ class TestEscapePathsTable:
         assert "n/a (CPU)" in md
         assert "A1 is not bit-exact" in md
         assert "n/r †" in md
+        assert pt.PENDING not in md
+
+    def test_renders_a3_base_only_control(self):
+        escape = {
+            "subset": {"n": 300, "seed": 42, "subset_sha256": "d" * 64},
+            "finalist_reference": {"subset_ex": {"execution_accuracy": 35.67}},
+            "paths": {
+                "A3_runtime_lora_llamacpp": {
+                    "available": True, "lora_bytes": 86_536_992,
+                    "subset_ex": {"execution_accuracy": 45.0},
+                    "subset_summary": {"execution_accuracy": 45.0},
+                    "e2e_ms_per_example": 17186.5,
+                },
+                "A3_base_only_llamacpp": {
+                    "subset_ex": {"execution_accuracy": 9.0},
+                    "subset_summary": {"execution_accuracy": 9.0},
+                    "e2e_ms_per_example": 16000.0,
+                    "gguf_bytes": 1_200_000_000,
+                },
+            },
+        }
+        md = pt.table_escape_paths(escape)
+        row = [l for l in md.splitlines()
+               if l.startswith("| A3_base_only_llamacpp")][0]
+        assert "TQ2_0 base (no adapter)" in row
+        assert "yes (base only)" in row and "9.0%" in row
+        assert "n/a (CPU)" in row
+        assert "base-only control for A3" in row
+        assert "same qvac TQ2_0 CPU runtime" in md
+        assert "no base-only TQ2_0 control" not in md
         assert pt.PENDING not in md
 
     def test_renders_a1b_ternary_grid_variant(self):

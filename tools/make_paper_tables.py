@@ -295,11 +295,11 @@ def table_finalists(aggregate):
     return _table(["model", "full-dev EX", "full-dev EM", "seeds"], body)
 
 
-def table_significance(pair, pairs_all=None, a3_pair=None):
+def table_significance(pair, pairs_all=None, a3_pair=None, a3_base_pair=None):
     """Table 5: paired tests on the same 1034 dev examples (plus A3 subset)."""
     header = ["comparison", "Δ EX", "95% CI", "bootstrap p",
               "randomization p"]
-    if not pair and not pairs_all and not a3_pair:
+    if not pair and not pairs_all and not a3_pair and not a3_base_pair:
         return _table(header, [["BitNet vs Qwen (paired)", PENDING,
                                 PENDING, PENDING, PENDING]])
     rows = []
@@ -343,11 +343,39 @@ def table_significance(pair, pairs_all=None, a3_pair=None):
                             2, " pp"), ci,
                      "<1e-4" if b.get("p_value") == 0 else _fmt(b.get("p_value"), 4),
                      "<1e-4" if r.get("p_value") == 0 else _fmt(r.get("p_value"), 4)])
+    if a3_base_pair:
+        d = a3_base_pair.get("a3_lora_vs_base") or {}
+        b = d.get("bootstrap") or {}
+        r = d.get("randomization") or {}
+        delta = b.get("delta")
+        lo, hi = b.get("ci_low"), b.get("ci_high")
+        ci = (f"[{_fmt(lo * 100 if isinstance(lo, float) else None, 2, ' pp')}, "
+              f"{_fmt(hi * 100 if isinstance(hi, float) else None, 2, ' pp')}]"
+              if lo is not None and hi is not None else PENDING)
+        rows.append(["A3 LoRA vs TQ2_0 base (same runtime, 300 subset)",
+                     ("+" if isinstance(delta, float) and delta > 0 else "")
+                     + _fmt(delta * 100 if isinstance(delta, float) else None,
+                            2, " pp"), ci,
+                     "<1e-4" if b.get("p_value") == 0 else _fmt(b.get("p_value"), 4),
+                     "<1e-4" if r.get("p_value") == 0 else _fmt(r.get("p_value"), 4)])
     table = _table(header, rows)
-    if a3_pair:
-        table += ("\n\n_† Cross-runtime descriptive comparison (qvac TQ2_0 CPU "
-                  "vs HF AutoBitLinear on the same 300 rows); no base-only "
-                  "TQ2_0 control, so not an adapter-superiority claim._")
+    if a3_pair or a3_base_pair:
+        notes = []
+        if a3_base_pair:
+            notes.append(
+                "A3 LoRA vs base is a same-runtime paired comparison on the "
+                "identical 300 rows (qvac TQ2_0 CPU, patched ReLU² FFN), "
+                "isolating the adapter effect from the engine; base zero-shot "
+                "raw outputs are markdown-fenced (300/300) so scores use "
+                "fence-aware extraction (A3 LoRA emits bare SQL, 0/300 fenced, "
+                "unchanged; strict-parser base is 9.7%, sensitivity in artifact).")
+        if a3_pair:
+            notes.append(
+                "† Cross-runtime descriptive comparison (qvac TQ2_0 CPU vs HF "
+                "AutoBitLinear on the same 300 rows)"
+                + ("" if a3_base_pair else "; no base-only TQ2_0 control, so "
+                   "not an adapter-superiority claim") + ".")
+        table += "\n\n_" + " ".join(notes) + "_"
     return table
 
 
@@ -482,7 +510,10 @@ def _escape_row(key, d, finalist_ex):
         note = ("analytic endpoint, not a measured run: "
                 f"0 symbol flips ({d.get('changed_entries', 0)} changed "
                 "entries; margin<1) means merged model equals base by "
-                "construction; EX = zero-shot base on same 300 rows")
+                "construction; EX = fence-aware zero-shot base on same 300 rows"
+                + (f" (strict parser {_fmt(d.get('zero_shot_strict_subset_ex'), 1, '%')})"
+                   if isinstance(d.get("zero_shot_strict_subset_ex"), (int, float))
+                   else ""))
     elif key.startswith("A1"):
         s = d.get("subset_summary") or {}
         ex = s.get("execution_accuracy",
@@ -521,6 +552,26 @@ def _escape_row(key, d, finalist_ex):
         ms = _fmt(t / tot * 1000 if t and tot else None, 1, " ms")
         mem = _fmt(s.get("peak_gpu_mem_gb"), 2, " GB")
         note = "adapter merged into BF16 weights"
+    elif key.startswith("A3_base"):
+        s = d.get("subset_summary") or {}
+        ex = (d.get("subset_ex") or {}).get("execution_accuracy",
+                                             s.get("execution_accuracy"))
+        fmt = "TQ2_0 base (no adapter)"
+        elig = "yes (base only)"
+        gb = d.get("gguf_bytes")
+        bytes_s = (_fmt(gb / 1e6 if isinstance(gb, (int, float)) else None,
+                        1, " MB") if isinstance(gb, (int, float)) else "base GGUF")
+        ms = _fmt(d.get("e2e_ms_per_example"), 1, " ms")
+        mem = "n/a (CPU)"
+        delta_override = "—"
+        strict_ex = d.get("strict_execution_accuracy")
+        note = ("base-only control for A3 on identical qvac TQ2_0 CPU "
+                "runtime/binary/GGUF, patched ReLU² FFN; same 300 rows without "
+                "adapter; "
+                + (f"strict parser {_fmt(strict_ex, 1, '%')} because raw "
+                   "outputs are fenced; " if isinstance(strict_ex, (int, float))
+                   else "")
+                + "fence-aware EX shown; paired A3 LoRA vs base in Table 5")
     elif key.startswith("A3"):
         if d.get("available") is False:
             return ["A3 runtime LoRA (TQ2_0 llama.cpp)", "TQ2_0+LoRA",
@@ -574,6 +625,7 @@ def table_escape_paths(escape):
     finalist_ex = ref.get("execution_accuracy")
     order = ["A1_naive_ternary_merge", "A1b_ternary_grid_merge",
              "A2_dequant_merge_bf16", "A3_runtime_lora_llamacpp",
+             "A3_base_only_llamacpp",
              "A4_adapter_quant_int8", "A4_adapter_quant_int4"]
     keys = [k for k in order if k in paths] + [
         k for k in sorted(paths) if k not in order]
@@ -592,13 +644,24 @@ def table_escape_paths(escape):
                         "merged-model row)")
     else:
         a1_note = "A1 is reported as exact only when proven"
+    has_base = "A3_base_only_llamacpp" in paths
+    a3_cap = (
+        "A3 and A3-base were measured on the same qvac TQ2_0 CPU runtime "
+        "(patched ReLU² FFN, same binary/GGUF/prompts) so the paired A3 LoRA "
+        "vs base test in Table 5 isolates the adapter effect from the engine. "
+        "Base-only and zero-shot rows use fence-aware extraction (qvac base "
+        "raw 300/300 fenced: strict 9.7% vs 25.3% fence-aware; A3 LoRA and "
+        "other fine-tuned rows emit bare SQL, 0 fences, unchanged). The Δ vs "
+        "HF finalist remains cross-runtime (different activation "
+        "quantization/stopping) and descriptive."
+        if has_base else
+        "A3 is cross-runtime (qvac TQ2_0 CPU, patched ReLU² FFN, different "
+        "activation quantization/stopping) so its Δ is descriptive and not an "
+        "adapter effect; no base-only TQ2_0 control on the 300 rows was run.")
     cap = (f"\n\n_Subset: {sub.get('n', '?')} Spider dev examples, seed "
            f"{sub.get('seed', '?')} (manifest sha256 "
            f"{str(sub.get('subset_sha256', '?'))[:12]}…). Finalist subset EX: "
-           f"{_fmt(finalist_ex, 1, '%')}. {a1_note}. † A3 is cross-runtime "
-           "(qvac TQ2_0 CPU, patched ReLU² FFN, different activation "
-           "quantization/stopping) so its Δ is descriptive and not an adapter "
-           "effect; no base-only TQ2_0 control on the 300 rows was run. A4 is "
+           f"{_fmt(finalist_ex, 1, '%')}. {a1_note}. {a3_cap} A4 is "
            "HF fake-quantization, not a TQ2_0 runtime measurement._")
     return _table(header, rows) + cap
 
@@ -628,22 +691,54 @@ def _load(path):
 def table_zero_shot(results_dir):
     """Table 8: zero-shot full-dev baselines (Stage C, no adapters).
 
-    Stage C writes results/b2/zero_shot_<model>/eval_summary_dev.json; nothing
-    consumed them before, although section 3.5 promises zero-shot baselines.
+    Stage C writes results/b2/zero_shot_<model>/eval_summary_dev.json.
+    BitNet base outputs are markdown-fenced, so when the post-hoc fence-aware
+    rescore artifact exists we show both strict and fence-aware columns;
+    fine-tuned/Qwen outputs have zero fences and are unaffected.
     """
+    zs_rob = _load(os.path.join(str(results_dir), "b2",
+                               "zero_shot_bitnet_robust_rescore.json"))
     rows = []
+    if zs_rob:
+        header = ["model (no adapters)", "full-dev EX (strict)",
+                  "full-dev EX (fence-aware)", "full-dev EM (fence-aware)", "n"]
+    else:
+        header = ["model (no adapters)", "full-dev EX", "EM", "n"]
     for mt, label in (("bitnet", "BitNet b1.58-2B (base)"),
                       ("qwen_4bit", "Qwen2.5-3B 4-bit (base)")):
         p = os.path.join(str(results_dir), "b2", f"zero_shot_{mt}",
                          "eval_summary_dev.json")
         d = _load(p)
         if d:
-            rows.append([label, _fmt(d.get("execution_accuracy"), 1, "%"),
-                         _fmt(d.get("exact_match"), 1, "%"),
-                         d.get("total_examples")])
+            if zs_rob:
+                rob_ex = d.get("execution_accuracy")
+                rob_em = d.get("exact_match")
+                if mt == "bitnet":
+                    rob_ex = zs_rob.get("robust_execution_accuracy", rob_ex)
+                    rob_em = zs_rob.get("robust_exact_match", rob_em)
+                rows.append([label, _fmt(d.get("execution_accuracy"), 1, "%"),
+                             _fmt(rob_ex, 1, "%"), _fmt(rob_em, 1, "%"),
+                             d.get("total_examples")])
+            else:
+                rows.append([label, _fmt(d.get("execution_accuracy"), 1, "%"),
+                             _fmt(d.get("exact_match"), 1, "%"),
+                             d.get("total_examples")])
         else:
-            rows.append([label, PENDING, PENDING, PENDING])
-    return _table(["model (no adapters)", "full-dev EX", "EM", "n"], rows)
+            rows.append([label] + [PENDING] * (len(header) - 1))
+    table = _table(header, rows)
+    if zs_rob:
+        sub = zs_rob.get("subset300") or {}
+        table += ("\n\n_BitNet base generations are markdown-fenced "
+                  f"({zs_rob.get('changed_predictions')} strict/fence-aware SQL "
+                  "extractions differ; 1023/1034 rows contain fences): strict "
+                  f"{_fmt(zs_rob.get('strict_execution_accuracy'), 2, '%')} EX "
+                  f"-> fence-aware {_fmt(zs_rob.get('robust_execution_accuracy'), 2, '%')} EX "
+                  f"(EM {_fmt(zs_rob.get('strict_exact_match'), 2, '%')} -> "
+                  f"{_fmt(zs_rob.get('robust_exact_match'), 2, '%')}). On the "
+                  f"300-row subset: strict {sub.get('strict_ex')}/300 -> "
+                  f"fence-aware {sub.get('robust_ex')}/300. Qwen base has 0 "
+                  "fences and is unchanged; all finalist outputs have 0 fences._")
+    return table
 
 
 def build_all(results_dir):
@@ -654,10 +749,57 @@ def build_all(results_dir):
     pairs_all = _load(os.path.join(results_dir, "b2", "stats_pairs_all.json"))
     a3_pair = _load(os.path.join(results_dir, "escape_a3",
                                  "paired_a3_vs_finalist.json"))
+    a3_base_pair = _load(os.path.join(results_dir, "escape_a3_base",
+                                      "paired_a3_vs_base.json"))
+    a3_base_strict = _load(os.path.join(results_dir, "escape_a3_base",
+                                        "eval_summary_subset300.json"))
+    a3_base_robust = _load(os.path.join(results_dir, "escape_a3_base",
+                                        "eval_summary_subset300_robust.json"))
+    a3_base_manifest = _load(os.path.join(results_dir, "escape_a3_base",
+                                          "control_manifest.json"))
+    zs_rob = _load(os.path.join(results_dir, "b2",
+                                "zero_shot_bitnet_robust_rescore.json"))
     escape = _load(os.path.join(results_dir, "escape_paths.json"))
     a1b = _load(os.path.join(results_dir, "escape_a1b_ternary_grid.json"))
     if escape and a1b:
+        a1b = dict(a1b)
+        if zs_rob:
+            sub = zs_rob.get("subset300") or {}
+            if sub.get("n"):
+                sx = dict(a1b.get("subset_ex") or {})
+                sx["execution_accuracy"] = round(
+                    sub["robust_ex"] / sub["n"] * 100, 2)
+                sx["exact_match"] = round(
+                    sub["robust_em"] / sub["n"] * 100, 2)
+                a1b["subset_ex"] = sx
+                a1b["zero_shot_strict_subset_ex"] = round(
+                    sub.get("strict_ex", 0) / sub["n"] * 100, 2)
+                a1b["zero_shot_strict_subset_em"] = round(
+                    sub.get("strict_em", 0) / sub["n"] * 100, 2)
         escape.setdefault("paths", {})["A1b_ternary_grid_merge"] = a1b
+    if escape and (a3_base_robust or a3_base_strict):
+        strict_s = a3_base_strict or {}
+        rob_s = a3_base_robust or {}
+        ex = rob_s.get("robust_execution_accuracy",
+                       strict_s.get("execution_accuracy"))
+        em = rob_s.get("robust_exact_match", strict_s.get("exact_match"))
+        bp = {
+            "subset_ex": {"execution_accuracy": ex, "exact_match": em},
+            "subset_summary": {
+                "execution_accuracy": ex,
+                "eval_time_sec": strict_s.get("eval_time_sec"),
+                "total_examples": strict_s.get("total_examples",
+                                               rob_s.get("total_examples")),
+            },
+            "e2e_ms_per_example": strict_s.get("e2e_ms_per_example"),
+            "gguf_bytes": (a3_base_manifest or {}).get("gguf_bytes"),
+            "strict_execution_accuracy": rob_s.get(
+                "strict_execution_accuracy", strict_s.get("execution_accuracy")),
+            "strict_ex_correct": rob_s.get("strict_ex_correct",
+                                           strict_s.get("ex_correct")),
+            "robust_ex_correct": rob_s.get("robust_ex_correct"),
+        }
+        escape.setdefault("paths", {})["A3_base_only_llamacpp"] = bp
     bench = {}
     for name in sorted(os.listdir(results_dir)) if os.path.isdir(results_dir) else []:
         if name.endswith("_silu_bug.json"):
@@ -710,7 +852,8 @@ def build_all(results_dir):
         "table4_finalists.md": ("## Table 4 — Finalists on full Spider dev (n=1034)\n\n"
                                 + table_finalists(agg)),
         "table5_significance.md": ("## Table 5 — Paired significance tests\n\n"
-                                   + table_significance(pair, pairs_all, a3_pair)),
+                                   + table_significance(pair, pairs_all, a3_pair,
+                                                        a3_base_pair)),
         "table6_engines.md": ("## Table 6 — Engine matrix (HF fine-tuned "
                               "checkpoints; llama.cpp TQ2_0 base ± runtime "
                               "LoRA)\n\n"

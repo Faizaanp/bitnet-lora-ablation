@@ -1,16 +1,17 @@
 # BitNet b1.58 LoRA for Text-to-SQL: A Deployment-Aware Study of Ternary Adaptation
 
-> **Status: Phase-2 complete; Phase-3 in flight (2026-12-26).** Methods and
+> **Status: Phase-2 complete; Phase-3 in flight (2026-12-29).** Methods and
 > protocol are complete and match the code in `src/`. Section 4 reports all B1
 > selection runs, B2 finalists/statistics, the engine/energy matrix, adapter-gap
-> analysis and A1–A4 escape paths; multi-task transfer is in progress and marked
-> PENDING with no placeholder numbers. Nothing here should be quoted before the
-> Phase-3 numbers are added and the Abstract/Conclusion are finalized.
+> analysis and A1–A4 escape paths (including the A3 base-only TQ2_0 control);
+> multi-task transfer is in progress and marked PENDING with no placeholder
+> numbers. Nothing here should be quoted before the Phase-3 numbers are added
+> and the Abstract/Conclusion are finalized.
 >
 > Prior work: `docs/paper-icincds2026.md` (accepted, ICINCDS 2026). This v2
 > addresses the five ISCMI 2026 review concerns and adds four new contributions.
 > Design: `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`.
-> Engineering log: `docs/findings-v2.md` (E1–E108).
+> Engineering log: `docs/findings-v2.md` (E1–E114).
 
 ---
 
@@ -28,23 +29,26 @@ measured by NVML (the CPU-only llama.cpp path reports wall-clock throughput,
 not NVML energy); and (iii) a **multi-task transfer** test of the ternary LoRA
 recipe. All accuracy comparisons use the full Spider dev split (n = 1034), three
 seeds and paired significance tests. On full Spider dev (n=1034, 3 seeds),
-LoRA lifts BitNet from 20.60% to 35.14±0.34% EX and Qwen2.5-3B NF4 from 51.74%
-to 64.44±1.34% EX; the Qwen lead is 29.3 pp (all-seed hierarchical paired
-bootstrap 95% CI [-32.1, -26.4] pp, p<1e-4). On the 300-example deployment
-subset, naive latent ternary merge of the curve-selected r32 adapter collapses
-to 0.0% EX (2.92% symbol flips); the analytic ternary-grid merge endpoint is
-18.7% (= zero-shot base; derived by the margin proof, not an independently
-measured run), BF16 dequantize-merge reaches 36.7%, HF fake-quantized
-int8/int4 adapters retain 35.0% (not a TQ2_0 runtime measurement), and runtime
-LoRA on CPU TQ2_0 reaches 45.0% after fixing a BitNet FFN activation bug in
-the qvac kernel (ReLU² instead of SiLU). The A3 number is cross-runtime
-(qvac TQ2_0 vs HF AutoBitLinear; different activation quantization and token
-budget), with a paired subset difference of +9.33 pp (95% CI [+4.67, +14.00],
-p<1e-4) but no base-only TQ2_0 control, so it is descriptive and not an
-adapter-superiority claim. r32 was selected on the curve basis; r16 reverses
-the Stage-A re-evaluation (55 vs 49) and has no full-dev run. The llama.cpp
-TQ2_0 base runs at 11.1 decode tok/s on CPU with no NVML energy. Multi-task
-transfer results are pending Phase-3.
+LoRA lifts BitNet from 20.60% strict (23.89% under a fence-aware extractor;
+zero-shot outputs are markdown-fenced) to 35.14±0.34% EX and Qwen2.5-3B NF4
+from 51.74% to 64.44±1.34% EX; the Qwen lead is 29.3 pp (all-seed hierarchical
+paired bootstrap 95% CI [-32.1, -26.4] pp, p<1e-4). On the 300-example
+deployment subset, naive latent ternary merge of the curve-selected r32 adapter
+collapses to 0.0% EX (2.92% symbol flips); the derived ternary-grid merge
+endpoint is 24.0% fence-aware (= zero-shot base; strict 18.7%; derived by the
+margin proof, not an independently measured run), BF16 dequantize-merge
+reaches 36.7%, HF fake-quantized int8/int4 adapters retain 35.0% (not a TQ2_0
+runtime measurement), and runtime LoRA on CPU TQ2_0 reaches 45.0% after
+fixing a BitNet FFN activation bug in the qvac kernel (ReLU² instead of SiLU).
+A base-only TQ2_0 control on the same qvac runtime scores 25.3% EX (76/300;
+strict 9.7% because base outputs are markdown-fenced), so the same-runtime
+adapter gain is +19.7 pp (95% CI [+14.0, +25.3], p<1e-4) and qvac base is
+statistically indistinguishable from the HF zero-shot base under fence-aware
+scoring (25.3% vs 24.0%, p=0.60). The A3-vs-HF-finalist difference (+9.3 pp,
+95% CI [+4.7, +14.0], p<1e-4) remains cross-runtime descriptive. r32 was
+selected on the curve basis; r16 reverses the Stage-A re-evaluation (55 vs 49)
+and has no full-dev run. The llama.cpp TQ2_0 base runs at 11.1 decode tok/s on
+CPU with no NVML energy. Multi-task transfer results are pending Phase-3.
 
 ## 1. Introduction
 
@@ -230,7 +234,12 @@ one-line compatibility patch to the converter (`BitNet.modify_tensors` must
 not ternary-quantize LoRA tensors) and greedy decoding (`--temp 0 --seed 42`);
 both are recorded in the artifact and findings log. (A4) adapter quantization to
 int8/int4. All escape paths are compared on the same seed-42 300-example
-Spider dev subset (`escape_paths.json`, manifest + SHA-256). The analytic
+Spider dev subset (`escape_paths.json`, manifest + SHA-256). A3 also includes a
+base-only TQ2_0 control on identical rows, binary, GGUF and decoding (no
+`--lora`). Because base zero-shot outputs are markdown-fenced (300/300),
+zero-shot and base-only rows use a fence-aware extractor (first fenced block,
+then the existing strict cleanup) and report strict-parser sensitivity; all
+fine-tuned/A3 outputs contain 0 fences and are unchanged. The analytic
 margin (<1 in every layer) predicts zero symbol flips for a merge on the
 dequantized ternary grid; because the HF base stores latent BF16 weights, the
 latent-merge flip count (60.86M / 2.084B entries, 2.92%) is also measured and
@@ -251,7 +260,7 @@ both A1 variants are reported (Table 9).
 | B1 module ablation | `results/v2/b1_running_curves.json` | 100 | 42 | complete (all, attn, mlp) |
 | B1 LR sweep | `results/v2/b1_running_curves.json` | 100 | 42 | complete (four LRs) |
 | Adapter–kernel gap | `results/v2/adapter_gap.json` | 210 layers | 42 | **complete for r32 finalist** (210/210 collapse, margins 0.0095–0.1469) |
-| Escape paths A1–A4 | `results/v2/escape_paths.json` | 300 (seed-42 subset) | 42 | **complete** (A1 0.0%, A1b 18.7%, A2 36.7%, A3 45.0%, A4 35.0%; finalist subset 35.7%) |
+| Escape paths A1-A4 | `results/v2/escape_paths.json` + `escape_a3_base/*` | 300 (seed-42 subset) | 42 | **complete** (A1 0.0%, A1b 24.0%†, A2 36.7%, A3 45.0%, A3 base 25.3%, A4 35.0%; finalist subset 35.7%) |
 | Finalists, full dev | `results/v2/b2/<label>/eval_summary_dev.json` | 1034 | {42,123,456} | **6/6 complete** (BitNet 35.14±0.34% EX; Qwen 64.44±1.34% EX) |
 | Engine matrix, energy | `results/v2/benchmark_*.json` | 200 prompts | 42 | **complete** (3 HF / 2 llama.cpp rows in Table 6 — base TQ2_0 + A3 LoRA; 1 superseded SiLU-bug artifact excluded as provenance; CPU energy n/a) |
 | Multi-task transfer | `results/v2/phase3/*` | task splits | 42 | in flight (classification restarted after Banking77 sampling fix, E110) |
@@ -352,8 +361,9 @@ boundaries.
 
 On the locked 300-example Spider dev subset (seed 42, manifest SHA-256
 `894e1a4a8b77…`; finalist runtime-LoRA reference **35.67% EX / 23.0% EM**,
-107/300; zero-shot base **18.67% EX / 4.67% EM**, 56/300), Table 9 reports the
-measured escape frontier:
+107/300; HF zero-shot base **24.0% EX / 5.0% EM**, 72/300 under fence-aware
+extraction, strict 18.67% / 4.67%, 56/300; all finalist/A3 outputs contain 0
+fences and are unchanged), Table 9 reports the measured escape frontier:
 
 - **A1 naive latent ternary merge:** **0.0% EX / 0.0% EM**. After correcting a
   harness representation bug (latent scaling so online BitNet quantization
@@ -364,24 +374,31 @@ measured escape frontier:
   artifact.
 - **A1b ternary-grid merge:** **0.0 changed symbols** by the margin proof (<1
   in every layer). No merged-model inference was run: the merged model equals
-  the base by construction, so its EX is the HF zero-shot base on the same 300
-  rows (**18.67% EX / 4.67% EM**). This is a derived analytic endpoint, not an
-  independent measurement.
+  the base by construction, so its EX is the fence-aware HF zero-shot base on
+  the same 300 rows (**24.0% EX / 5.0% EM**, 72/300; strict 18.67% / 4.67%).
+  This is a derived analytic endpoint, not an independent measurement.
 - **A2 dense BF16 (dequantize ternary base → merge LoRA → dense run):**
   **36.67% EX / 22.0% EM**, 110/300, 4.98 GB VRAM, 15.5 min (4.84 GB checkpoint;
   ternary eligibility lost). Adaptation survives at finalist-level accuracy.
-- **A3 runtime LoRA on TQ2_0 (patched qvac build):** **45.0% EX / 30.33% EM**,
-  135/300, 0 timeouts, 0 errors, 86.5 MB adapter GGUF. The runtime path differs
-  from HF evaluation (qvac BitNet graph lacks HF's 8-bit activation
-  quantization and runs greedy with a fixed token budget); the adapter is
-  verified to be applied (adapter GGUF tensors/α/r match the PEFT adapter, base
-  TQ2_0 weights match HF online ternary quantization) and, after patching the
-  qvac FFN activation SiLU→ReLU², first-prompt output equals the gold SQL. On
-  the identical 300 rows a paired comparison against the HF finalist gives
-  Δ +9.33 pp (95% CI [+4.67, +14.00], p<1e-4; discordant 41 vs 13), but this
-  contrasts engine+adapter vs HF adapter on different runtimes; no base-only
-  TQ2_0 control was run, so it is descriptive, not an adapter-improvement
-  result.
+- **A3 runtime LoRA on TQ2_0 (patched qvac build) vs base-only control:**
+  **45.0% EX / 30.33% EM**, 135/300, 0 timeouts, 0 errors, 86.5 MB adapter
+  GGUF. The runtime path differs from HF evaluation (qvac BitNet graph lacks
+  HF's 8-bit activation quantization and runs greedy with a fixed token
+  budget); the adapter is verified to be applied (adapter GGUF tensors/α/r
+  match the PEFT adapter, base TQ2_0 weights match HF online ternary
+  quantization) and, after patching the qvac FFN activation SiLU→ReLU²,
+  first-prompt output equals the gold SQL. The **base-only TQ2_0 control** on
+  the same binary/GGUF/prompts and identical 300 rows (no `--lora`) scores
+  **25.33% EX / 1.67% EM** (76/300, 0 timeouts/errors; raw outputs are
+  markdown-fenced in 300/300 rows, so strict `extract_sql` gives 9.67%,
+  29/300). Under the same fence-aware scorer the same-runtime paired A3-vs-base
+  gain is **+19.67 pp** (95% CI [+14.00, +25.33], p<1e-4; discordant 73 vs 14),
+  isolating the adapter effect from the engine; qvac base is statistically
+  indistinguishable from HF zero-shot base (+1.33 pp, 95% CI [-3.00, +5.67],
+  p=0.60) and below the HF finalist (-10.33 pp, 95% CI [-16.33, -4.33],
+  p=0.0004). On the identical 300 rows A3 vs HF finalist is +9.33 pp (95% CI
+  [+4.67, +14.00], p<1e-4; discordant 41 vs 13), still a cross-runtime
+  descriptive comparison rather than an apples-to-apples engine claim.
 - **A4 HF fake-quantization of the adapter:** int8 **35.0% EX / 23.33%
   EM** (105/300, 0.755% relative adapter error, 43.3 MB theoretical packed
   size) and int4 **35.0% / 23.33%** (105/300, 13.69% error, 21.6 MB). These
@@ -393,24 +410,32 @@ measured escape frontier:
 The margin is the right measurement because the round-to-zero fraction is 1.0
 for any realistic adapter. The practical deployment conclusion is that naive
 latent merge (A1) collapses, grid merge (A1b) discards the adaptation
-entirely, while BF16 dequant-merge (A2) preserves it and runtime LoRA (A3) has
-the highest EX among Table 9 rows on its measured runtime (CPU-only, not an
-apples-to-apples adapter comparison); HF adapter fake-quantization (A4)
-documents that the adapter tolerates int4 precision loss, not that a TQ2_0
-int4 runtime was built.
+entirely, while BF16 dequant-merge (A2) preserves it and runtime LoRA (A3)
+raises same-runtime TQ2_0 accuracy from 25.3% base to 45.0% (+19.7 pp, paired
+p<1e-4; CPU-only, so its comparison to the GPU HF finalist remains
+cross-runtime descriptive); HF adapter fake-quantization (A4) documents that
+the adapter tolerates int4 precision loss, not that a TQ2_0 int4 runtime was
+built.
 
 ### 4.4 Zero-shot full-dev baselines (complete)
 
 Without any adapter, on the full 1034-example Spider dev set, under the same harness as the
 finalists (zero timeouts, zero missing databases):
 
-| base model (no adapters) | full-dev EX | full-dev EM | n |
-|---|---|---|---|
-| BitNet b1.58-2B-4T (BF16 base) | **20.6%** | 3.87% | 1034 |
-| Qwen2.5-3B 4-bit (NF4 base) | **51.7%** | 10.15% | 1034 |
+| base model (no adapters) | full-dev EX (strict) | full-dev EX (fence-aware) | full-dev EM (fence-aware) | n |
+|---|---|---|---|---|
+| BitNet b1.58-2B-4T (BF16 base) | 20.6% | **23.9%** | 4.06% | 1034 |
+| Qwen2.5-3B 4-bit (NF4 base) | 51.7% | **51.7%** | 10.15% | 1034 |
 
-The un-adapted ternary base trails the 4-bit Qwen base by 31 points of execution accuracy:
-whatever the fine-tuned finalists achieve, closing that gap is the adaptation's job, and
+BitNet base outputs are markdown-fenced (1023/1034 rows), so the strict
+`extract_sql` understates them (20.60% EX / 3.87% EM); a post-hoc fence-aware
+rescore of the stored generations gives **23.89% EX / 4.06% EM** (247/1034;
+on the 300-row subset strict 56/300 -> fence-aware 72/300). Qwen base has 0
+fences and is unchanged, and all fine-tuned finalists emit bare SQL (0
+fences), so their reported scores are identical under both extractors. Under
+the fence-aware numbers the un-adapted ternary base trails the 4-bit Qwen base
+by 27.8 points of execution accuracy (31.1 points strict): whatever the
+fine-tuned finalists achieve, closing that gap is the adaptation's job, and
 the zero-shot numbers are the floor against which Tables 4-5 are read.
 
 ### 4.5 Finalists on full Spider dev and paired significance (complete)
@@ -430,9 +455,9 @@ checkpoints, 0 execution timeouts, 0 missing databases):
 | **Qwen mean ± s.d.** | | **64.44 ± 1.34%** | **41.94 ± 0.83%** |
 
 Both models improve substantially over their zero-shot bases: BitNet
-20.60% → 35.14% (+14.5 pp) and Qwen 51.74% → 64.44% (+12.7 pp), so the
-adaptation gain is comparable (+12-15 pp) and the base-capability gap
-persists. The seed-42 pair is 35.49% vs 63.44% EX: Δ = -27.95 pp
+23.89% (fence-aware; strict 20.60%) → 35.14% (+11.3 pp; +14.5 pp strict) and
+Qwen 51.74% → 64.44% (+12.7 pp), so the adaptation gain is comparable
+(+11-13 pp) and the base-capability gap persists. The seed-42 pair is 35.49% vs 63.44% EX: Δ = -27.95 pp
 (paired-bootstrap 95% CI [-31.24, -24.66], p<1e-4; approximate randomization
 p<1e-4). Across all three seed-matched pairs the hierarchical paired
 bootstrap gives Δ = -29.30 pp (95% CI [-32.11, -26.43], p<1e-4; per-seed
@@ -547,13 +572,19 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 from artifacts),
    ternary `weight_quant` in conversion, and the BitNet FFN must use squared
    ReLU instead of SiLU (E92/E108). The runtime-LoRA path also differs from HF
    evaluation in that qvac's BitNet graph does not apply the HF 8-bit activation
-   quantization and uses a fixed token budget, so its 45.0% subset accuracy is
-   a measured runtime result, not a claim that the adapter itself is better
-   than the HF finalist (35.67% on the same subset); no base-only TQ2_0 control
-   on those 300 rows was run, and the paired A3-vs-HF difference (+9.33 pp) is
-   therefore descriptive across runtimes. llama.cpp TTFT/prefill means exclude
-   rows whose prompt perf line was missing (base 184/200, LoRA 135/200 valid);
-   decode means use all rows.
+   quantization and uses a fixed token budget. A base-only TQ2_0 control on the
+   same qvac runtime/binary/GGUF and 300 rows scores 25.33% EX (strict 9.67%
+   because base outputs are markdown-fenced in 300/300 rows; 0 timeouts/errors)
+   versus A3 runtime LoRA 45.0% (0 fences, unchanged): the same-runtime paired
+   gain is +19.67 pp (95% CI [+14.00, +25.33], p<1e-4), isolating adaptation
+   from the engine. qvac base is statistically indistinguishable from the
+   fence-aware HF zero-shot base (25.33% vs 24.0%, p=0.60), and the
+   A3-vs-HF-finalist difference (+9.33 pp, 35.67% on the same subset) remains
+   cross-runtime descriptive. Post-hoc fence-aware rescoring also raises the
+   BitNet HF zero-shot full-dev baseline from 20.60% to 23.89% EX (EM 3.87% ->
+   4.06%; 0 fences in all finalist/A3 outputs so their scores are unchanged).
+   llama.cpp TTFT/prefill means exclude rows whose prompt perf line was missing
+   (base 184/200, LoRA 135/200 valid); decode means use all rows.
 9. **The adapter-kernel gap protocol measures escape paths on a 300-example
    subset**, not all possible deployment strategies; in particular it does not
    evaluate a ternary-native adapter merged into the ternary base, which is a
@@ -563,10 +594,12 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 from artifacts),
    r32 finalist the measured latent-merge flip count is 60,858,422 /
    2,084,044,800 entries (2.92%) across 210 layers. A1 latent merge empirically
    collapses to 0.0% EX; A1b grid merge is a derived analytic endpoint (0 flips
-   by proof, not a merged-model run) equal to the 18.67% zero-shot base; A2
-   BF16 gives 36.67%; A3 runtime LoRA gives 45.0% on the marked cross-runtime
-   path; and A4 is HF fake-quantization (not TQ2_0 runtime) with int8/int4
-   both 35.0%. A2/A4 use the same seed-locked rows.
+   by proof, not a merged-model run) equal to the fence-aware zero-shot base
+   (24.0% EX; strict 18.67%); A2 BF16 gives 36.67%; A3 runtime LoRA gives 45.0%
+   versus 25.33% for the same-runtime TQ2_0 base control (+19.67 pp, p<1e-4),
+   with the A3-vs-HF-finalist comparison (35.67%) remaining cross-runtime
+   descriptive; and A4 is HF fake-quantization (not TQ2_0 runtime) with
+   int8/int4 both 35.0%. A2/A4 use the same seed-locked rows.
 10. **Phase-3 task protocol.** Banking77 was regenerated with a seed-locked
    random 5,000-row training sample covering all 77 labels and the full
    3,080-row test split after the original ordered prefix slice was found to
@@ -605,7 +638,7 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 from artifacts),
 Code, protocol and tests are in this repository. `tools/setup_runtime.sh`
 provisions a fresh runtime idempotently; `tools/supervisor.py` runs the study
 unattended and survives runtime reclamation by mirroring checkpoints locally
-and restoring them before `--resume`. Test suite: 380 tests covering masking
+and restoring them before `--resume`. Test suite: 384 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
 parsers and the ablation→finalist handoff policy.
 
@@ -619,21 +652,23 @@ attention), and learning rate is monotone at the r4-attn anchor (5e-5 18.0 <
 1e-4 26.0 < 2e-4 37.0 < 5e-4 49.0). The ranking of r16 vs r32 is
 harness-sensitive (curve r32 > r16; standalone re-eval r16 > r32) and is
 reported with both columns. Second, LoRA adaptation works on both bases on
-full Spider dev (n=1034, 3 seeds): BitNet r32/all 35.14 ± 0.34% EX vs 20.60%
-zero-shot (+14.5 pp) and Qwen2.5-3B NF4 64.44 ± 1.34% EX vs 51.74% zero-shot
-(+12.7 pp). Qwen's accuracy lead is 29.30 pp (hierarchical paired-bootstrap
+full Spider dev (n=1034, 3 seeds): BitNet r32/all 35.14 ± 0.34% EX vs 23.89%
+fence-aware zero-shot (20.60% strict; +11.3 pp fence-aware / +14.5 pp strict)
+and Qwen2.5-3B NF4 64.44 ± 1.34% EX vs 51.74% zero-shot (+12.7 pp). Qwen's
+accuracy lead is 29.30 pp (hierarchical paired-bootstrap
 95% CI [-32.11, -26.43], p<1e-4); adaptation does not close the base-capability
 gap, and the errors concentrate on compositional SQL. Third, the
 adapter–kernel gap is structural: for the r4 adapter every one of 210 layers
 collapses under ternary re-quantization (margins 0.0065–0.0630), and for the
 r32 finalist 60.86M / 2.084B weight entries (2.92%) flip under naive latent
 merge, collapsing accuracy to 0.0% on the deployment subset; the derived
-grid-merge endpoint (0 flips by proof; not a measured run) equals the 18.67%
-zero-shot base, while dense BF16 (36.67%) preserves adaptation; HF
-fake-quantization of the adapter retains 35.0% at int8/int4 (not a TQ2_0
-runtime measurement), and runtime LoRA on TQ2_0 reaches 45.0% after patching
-the qvac FFN activation to ReLU² (cross-runtime descriptive result, no
-base-only control). Fourth, the engine matrix puts
+grid-merge endpoint (0 flips by proof; not a measured run) equals the
+fence-aware 24.0% zero-shot base (strict 18.7%), while dense BF16 (36.67%)
+preserves adaptation; HF fake-quantization of the adapter retains 35.0% at
+int8/int4 (not a TQ2_0 runtime measurement), and runtime LoRA on TQ2_0 reaches
+45.0% versus 25.33% for the same-runtime base control (+19.67 pp, p<1e-4)
+after patching the qvac FFN activation to ReLU² (the A3-vs-HF-finalist
+comparison remains cross-runtime descriptive). Fourth, the engine matrix puts
 BitNet HF eager/compile at 6.3–6.5 decode tok/s and ~486–498 J/prompt (0.113–
 0.116 tok/J), Qwen NF4 at 8.8 tok/s and 0.203 tok/J, and CPU TQ2_0 at 11.1
 (base) / 9.4 (LoRA) tok/s with energy unmeasurable on the host. Multi-task

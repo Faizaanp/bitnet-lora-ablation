@@ -36,8 +36,8 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
-| Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 18.7%, A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0%**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **resumed 2026-12-29 09:22Z on L4** (adopted web session `gpu-l4-s-ase1b1-37zfk3nyf3qv0`): 8 extraction grid jobs skipped, classification `bitnet/r4_attn` training resumed from `checkpoint-300` (301/1126 at launch); corrected Banking77 data restored/verified; watcher running (§8.61) |
+| Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark + **A3 base-only TQ2_0 control**; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 24.0%† (fence-aware zero-shot; strict 18.7%), A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0% vs same-runtime base 25.3% (+19.7 pp, p<1e-4)**, A4 int8/int4 35.0% |
+| Phase-3 multi-task transfer | **running 2026-12-29** on L4 (`gpu-l4-s-ase1b1-37zfk3nyf3qv0`): corrected Banking77 data verified; 10/16 seed-42 grid jobs complete, classification `bitnet/r16_attn` at ~64% (718/1126, 13:25 UTC); watcher mirrors logs/results and backs up completed runs every 10 min (§8.61–8.62) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -60,10 +60,15 @@ every epoch by this sweep.
 
 ### Zero-shot full-dev baselines (n=1034, no adapters)
 
-| base model | full-dev EX | EM | n | timeouts |
-|---|---:|---:|---:|---:|
-| BitNet b1.58-2B-4T (BF16 base) | **20.60%** | 3.87% | 1034 | 0 |
-| Qwen2.5-3B NF4 | **51.74%** | 10.15% | 1034 | 0 |
+| base model | full-dev EX (strict) | full-dev EX (fence-aware) | EM (fence-aware) | n | timeouts |
+|---|---:|---:|---:|---:|---:|
+| BitNet b1.58-2B-4T (BF16 base) | 20.60% | **23.89%** | 4.06% | 1034 | 0 |
+| Qwen2.5-3B NF4 | 51.74% | **51.74%** | 10.15% | 1034 | 0 |
+
+BitNet base generations are markdown-fenced (1023/1034 rows), so strict
+`extract_sql` understates them; fence-aware rescoring of stored outputs gives
+23.89% EX / 4.06% EM. Qwen base and all fine-tuned finalists/A3 emit bare SQL
+(0 fences) and are unchanged (see `results/v2/b2/zero_shot_bitnet_robust_rescore.json`).
 
 ### Finalists (selection sample curves, n=100/epoch)
 
@@ -119,21 +124,28 @@ layers collapse**, round-to-zero fraction **1.0000**, margins
 entry), so the naive latent merge is not bit-exact.
 
 On the seed-42 300-example dev subset (finalist reference **35.67% EX**;
-zero-shot base 18.67%):
+HF zero-shot base 24.0% EX fence-aware, strict 18.67%):
 - **A1 latent merge + requant:** **0.0% EX** after correcting the
   materialization; this is a genuine collapse from the 2.92% symbol flips.
 - **A1b ternary-grid merge:** 0 symbol flips by the margin proof and equals
-  zero-shot base: **18.67% EX / 4.67% EM**.
+  fence-aware zero-shot base: **24.0% EX / 5.0% EM** (strict parser 18.67% /
+  4.67%).
 - **A2 dense BF16:** **36.67% EX / 22.0% EM**, 4.98 GB, 15.5 min.
 - **A3 runtime LoRA on TQ2_0 (patched qvac build):** **45.0% EX / 30.33% EM**
   (135/300, 0 timeouts, 86.5 MB adapter GGUF), after patching qvac BitNet FFN
   `LLM_FFN_SILU` → `LLM_FFN_RELU_SQR` to match `hidden_act: relu2` (E108).
+- **A3 base-only TQ2_0 control:** same qvac runtime/binary/GGUF/prompts,
+  no adapter: **25.33% EX / 1.67% EM** (76/300; 300/300 raw outputs
+  markdown-fenced, so strict parser gives 9.67%). Fence-aware paired A3 LoRA
+  vs base: **+19.67 pp** (95% CI [+14.00, +25.33], p<1e-4); qvac base vs HF
+  zero-shot base +1.33 pp (CI [-3.00, +5.67], p=0.60); base vs HF finalist
+  -10.33 pp (p=0.0004). Details `results/v2/escape_a3_base/`.
 - **A4 adapter fake quantization:** int8 **35.0% EX / 23.33% EM** (0.755%
   relative error, 43.3 MB); int4 **35.0% / 23.33%** (13.69%, 21.6 MB).
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: resumed 2026-12-29 09:22Z on L4; corrected Banking77 data restored/verified; 8 completed extraction grid jobs skipped; classification `bitnet/r4_attn` resumed from `checkpoint-300`; watcher running (§8.60–8.61).
+- Phase-3 multi-task transfer: running 2026-12-29 on L4; corrected Banking77 data verified; 10/16 seed-42 grid jobs complete, classification `bitnet/r16_attn` ~64% (see §8.61–8.62).
 
 ## Repository layout
 
@@ -142,8 +154,8 @@ zero-shot base 18.67%):
 ├── notebooks/         # resumable Colab drivers (B1 runner, B2 pipeline, Phase-2/3)
 ├── tools/             # runtime setup, supervisor, tables, stop-weight ingest,
 │                      #   converter patch, all-seed stats
-├── docs/              # paper draft, findings log (E1–E92), specs, tables
-├── tests/             # 372 unit tests (CPU, no GPU/network)
+├── docs/              # paper draft, findings log (E1–E114), specs, tables
+├── tests/             # 384 unit tests (CPU, no GPU/network)
 ├── results/           # local results/artifacts (gitignored; not pushed)
 └── archive/           # preserved v1 history
 ```

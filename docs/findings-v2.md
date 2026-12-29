@@ -1848,3 +1848,72 @@ Restore (all hashes verified against local):
 Remaining after resume: finish classification grid (bitnet r4_attn resumed,
 then r4_all/r16_attn/r16_all + 4 qwen), eval-val + winner seeds 123/456 + test
 eval + zero-shot, then phase3_report.py and Tables 10-11/paper.
+
+
+
+### 8.62 A3 base-only TQ2_0 control and markdown-fence parser audit (E114, 2026-12-29)
+
+Ran the optional base-only TQ2_0 300-example control on the fresh L4 runtime
+alongside Phase-3 (CPU-only, nice 19) to isolate adapter vs engine effects.
+Provisioning: qvac-fabric-llm.cpp git rev 6b83d2277393ac288dedeaabbef0d143a05cffbf,
+BitNet FFN patched to LLM_FFN_RELU_SQR before build; binary bytes 6,747,456
+sha256 737e4b60...; TQ2_0 GGUF bytes 1,203,563,616 sha256 e1a9bfb0...; subset
+/content/data/dev_subset_300.jsonl sha256 894e1a4a... (verified identical to
+manifest). Eval args identical to A3 LoRA except no --lora: max_new_tokens 128,
+ctx 1024, threads 2, temp 0, seed 42; 0 timeouts/errors, eval_time 6344.1 s.
+
+Initial strict result: 29/300 EX (9.67%), 4/300 EM (1.33%) -- flagged by user
+as suspiciously low vs HF zero-shot 18.67%. Audit found a parser/format
+artifact, not a broken model:
+- qvac base raw outputs are markdown-fenced/prose-wrapped in 300/300 rows
+  (78 start with a fence, 222 have prose before it). Existing strict
+  extract_sql only strips fences when the string starts with them and splits
+  at the first ';', mangling prose+code outputs. A fence-aware extractor
+  (first ```...``` block, then existing extract_sql) changes 192 extracted
+  predictions and rescoring the same generations gives 76/300 EX (25.33%),
+  5/300 EM (1.67%) -- artifacts eval_summary_subset300_robust.json /
+  eval_results_subset300_robust.json (strict sanity check reproduces 29 EX / 4
+  EM exactly).
+- A3 LoRA raw outputs contain 0/300 fences and 0/300 predictions change under
+  the fence-aware extractor (135/300 = 45.0% unchanged). All 6 finalist full-dev
+  outputs also contain 0 fences. HF BitNet zero-shot full-dev outputs contain
+  fences in 1023/1034 rows: strict 213/1034 EX (20.60%) / 40 EM (3.87%) ->
+  fence-aware 247/1034 (23.89%) / 42 EM (4.06%); subset300 strict 56/300
+  (18.67%) -> fence-aware 72/300 (24.0%), EM 14 -> 15. Qwen zero-shot has 0
+  fences and is unchanged (51.74% EX / 10.15% EM). Saved
+  results/v2/b2/zero_shot_bitnet_robust_rescore.json.
+
+Paired results (subset 300, seed-locked rows, stats.py bootstrap/randomization):
+- A3 LoRA vs same-runtime TQ2_0 base (fence-aware): 135 vs 76, delta +19.67 pp,
+  95% CI [+14.00, +25.33], bootstrap/randomization p<1e-4; both 62, A3-only 73,
+  base-only 14. Strict-parser sensitivity (not primary): 135 vs 29, +35.33 pp,
+  CI [29.67, 41.00] (recorded in paired_a3_vs_base.json).
+- qvac base vs HF zero-shot base (fence-aware): 76 vs 72, delta +1.33 pp,
+  95% CI [-3.00, +5.67], bootstrap p=0.5972 / randomization p=0.6542 --
+  statistically indistinguishable. Against HF zero-shot strict the difference
+  is +6.67 pp (CI [2.00, 11.33], p=0.0046), i.e. parser-confounded.
+- qvac base vs HF finalist: 76 vs 107, delta -10.33 pp, CI [-16.33, -4.33],
+  p=0.0004 / 0.0019.
+- A3 LoRA vs HF zero-shot fence-aware: 135 vs 72, +21.00 pp, CI [15.00, 27.00],
+  p<1e-4.
+Artifacts: results/v2/escape_a3_base/{eval_summary_subset300.json (strict),
+eval_summary_subset300_robust.json, eval_results_subset300.json,
+eval_results_subset300_robust.json, control_manifest.json,
+paired_a3_vs_base.json, a3_base_eval.log, provision_llamacpp.log,
+control_manifest_raw.txt}. The summary path is distinguished as
+A3_base_only_llamacpp vs A3_runtime_lora_llamacpp (code/test commit 2e0dcee).
+
+Code/paper/tables: src/escape_paths.py a3_eval_subset labels base-only path
+distinctly + test. make_paper_tables now: Table 5 adds same-runtime A3 LoRA vs
+TQ2_0 base row + parser footnote; Table 8 shows strict vs fence-aware zero-shot
+columns + footnote; Table 9 adds A3_base_only_llamacpp row (fence-aware 25.3%,
+strict 9.7% note), updates A1b derived to 24.0% fence-aware (strict 18.7%) and
+caption same-runtime control/parser note. Paper Abstract, 3.7, 4.3, 4.4, 4.5,
+Limitations 8-9, Conclusion updated; README updated; full tests 384 passed;
+zero-shot/fence-aware artifacts and tables regenerated (0 PENDING);
+consistency check passes.
+
+Phase-3 at this point: job2 classification_bitnet_r4_all_seed42 completed
+(metrics=10; watcher backup ok done=10); job3 classification_bitnet_r16_attn
+running at 718/1126 (64%, 13:25 UTC), balance 94.55 CU, session cap ~09:03 UTC
+Dec 30.
