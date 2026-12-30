@@ -37,7 +37,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark + **A3 base-only TQ2_0 control**; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 24.0%† (fence-aware zero-shot; strict 18.7%), A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0% vs same-runtime base 25.3% (+19.7 pp, p<1e-4)**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **resumed 2026-12-30 ~17:10 local on L4** (web session `gpu-l4-s-ass1a0-1pl2b0qfhezqt`): corrected data verified; 14 completed grid jobs skipped; `classification_qwen_4bit_r16_attn_seed42` resumed from `checkpoint-1000`; watcher running (§8.64) |
+| Phase-3 multi-task transfer | **running 2026-12-30 on L4** (web session `gpu-l4-s-ass1a0-1pl2b0qfhezqt`): **16/16 seed-42 grid jobs complete**; extraction-val stop-criterion bug found and fixed (E117), invalid val artifacts quarantined, extraction val re-eval running; classification val valid; winner-seed training starts after re-eval (§8.64–8.65) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -145,7 +145,7 @@ HF zero-shot base 24.0% EX fence-aware, strict 18.67%):
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: resumed 2026-12-30 on L4; 14 completed grid jobs restored/skipped, partial `classification_qwen_4bit_r16_attn_seed42` resumed from checkpoint-1000; watcher running (§8.63–8.64).
+- Phase-3 multi-task transfer: 16/16 seed-42 grid jobs complete; extraction-val stopping bug fixed (balanced nested JSON, E117); extraction val re-eval in progress, then winner seeds (123/456), evals, zero-shot; watcher active (§8.64–8.65).
 
 ## Repository layout
 

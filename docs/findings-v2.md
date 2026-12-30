@@ -1997,3 +1997,45 @@ Restore:
   Tables 10-11 and final paper sections.
 - local watcher PID 19696 restarted with last_done derived from backup
   (14 metrics); fresh check 17:09:44 local.
+
+
+
+### 8.65 E117: extraction val stop-criterion bug fixed; val re-eval in progress (2026-12-30 ~20:25 local)
+
+After resume, all 16/16 seed-42 grid jobs finished (qwen r16_attn resumed
+from checkpoint-1000, then qwen r16_all). Classification val eval looked
+sane (accuracy 0.50-0.88; bitnet winner r16_all 0.64, qwen winner r16_attn
+0.88), and winner training started with classification_bitnet_r16_all_seed123
+(checkpoints 300/400/500 retained).
+
+But extraction val eval showed entity_f1 0.0 for all 8 runs (tp=0 fp=0 fn=155)
+and only 13-23/100 parse_ok. Root cause: `_make_stop_criteria` for extraction
+stopped as soon as ANY `}` appeared in decoded text; nested entity JSON
+truncated at the first inner object (e.g. generated
+`{"entities": [{"text": "Mary Joe Fernandez", "type": "PER"}`), so
+parse_extraction_prediction returned None for most rows. This affected val
+only (no test eval had run yet) and would have made extraction winners a
+0.0 tie and test extraction F1 0.0.
+
+Fix: new pure helper `_json_object_complete(text)` scans braces outside JSON
+strings and the extraction criterion stops only when the top-level object is
+balanced (max_new_tokens 320 unchanged). Regression test added in
+tests/test_phase3_runner.py (nested partial vs complete, braces inside strings,
+StoppingCriteria call). Full suite 385 passed; commit 03a6aa2.
+
+Actions:
+- paused runner and local watcher at ~20:14 local (no runner/trainer left);
+  preserved the valid partial classification winner dir (checkpoints 300/400/500).
+- quarantined invalid extraction val artifacts + phase3_val_metrics.json to
+  remote /content/results/phase3_stale_stopcrit_val_20261230 (17 files) and
+  local results/v2/phase3/_stale_stopcrit_val_20261230 (17 files); kept valid
+  classification val summaries (16 files) in place.
+- uploaded fixed phase3_runner.py (sha 0cc2964a...) and relaunched --stage all
+  at ~14:48 UTC: all 16 grid jobs skipped; val stage reuses classification
+  summaries and recomputes extraction val (8 runs x 100 examples); first
+  extraction result extraction_bitnet_r16_all_seed42 entity_f1 = 0.836
+  (tp 130, fp 26, fn 25) confirming the fix; remaining 7 extraction val runs
+  then winners resume.
+- local watcher restarted (PID 17252, last_done from 16 metrics); local stale
+  extraction val files moved aside; new remote val outputs will overwrite via
+  watcher download. Commit 03a6aa2 pushed; paper test count updated 384 -> 385.
