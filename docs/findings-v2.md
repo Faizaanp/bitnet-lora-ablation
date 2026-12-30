@@ -1963,3 +1963,37 @@ User requested stop at 2026-12-30 ~00:28 local (2026-12-29 ~18:58 UTC).
   notebooks/phase3_runner.py --stage all; it skips 14 complete grid jobs and
   resumes classification_qwen_4bit_r16_attn_seed42 from checkpoint-1000, then
   qwen r16_all, winners (seeds 123/456), evals, zero-shot, report.
+
+
+
+### 8.64 Resume 2026-12-30 17:10 local (E116)
+
+User asked to continue. No active runtime; CLI `colab new --gpu L4` again
+returned HTTP 503 (an earlier spaced loop made 5 failed attempts 15:25-16:11
+local), and a session the user opened showed as CPU Standard/T4 and was
+stopped (not used; L4-only protocol). User then connected an L4 via the Colab
+web UI; adopted assignment gpu-l4-s-ass1a0-1pl2b0qfhezqt via
+tools/adopt_web_session.py (system Python, IPv4 force); verified NVIDIA L4
+23034 MiB, fresh /content, balance 78.60 CU.
+
+Restore:
+- rebuilt conferencepaper.zip from commit e3ad682 (141 files, sha 90... eeb23bca),
+  uploaded zip + setup_runtime.sh + kaggle.json; setup_runtime completed
+  2026-12-30T11:34:28Z.
+- uploaded corrected task data from results/v2/phase3_data_v2 (all hashes match:
+  extraction 9abf71f8.../8fbc1267..., classification 26382325.../12aa34a4...,
+  tasks_audit 49540f0c...); phase3_runner.py f9ef1d82... and prepare_tasks.py
+  51d24a7b... match repo.
+- built slim runs bundle locally from the verified 20261230 stop bundle
+  (595,211,180 B): 14 completed runs with metrics/run_config/loss_history/final
+  + partial classification_qwen_4bit_r16_attn_seed42 with run_config and
+  checkpoint-1000 only; extracted to /content/runs_phase3 (15 dirs, 14 metrics;
+  partial has checkpoint-1000).
+- launched phase3_runner --stage all (PID 3675, launched 11:39 UTC):
+  data audit passed (all 77 labels both splits); 14 grid jobs skipped; qwen
+  r16_attn resumed from checkpoint-1000 (log shows Loading Qwen2.5-3B NF4 on
+  GPU NVIDIA L4). Remaining: finish qwen r16_attn, train qwen r16_all, 8
+  winner-seed jobs, val/test evals, 4 zero-shot jobs, phase3_report.py ->
+  Tables 10-11 and final paper sections.
+- local watcher PID 19696 restarted with last_done derived from backup
+  (14 metrics); fresh check 17:09:44 local.

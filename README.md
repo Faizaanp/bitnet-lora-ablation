@@ -37,7 +37,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark + **A3 base-only TQ2_0 control**; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 24.0%† (fence-aware zero-shot; strict 18.7%), A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0% vs same-runtime base 25.3% (+19.7 pp, p<1e-4)**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **stopped 2026-12-30 ~00:34 local** at user request: **14/16** seed-42 grid jobs complete (metrics backed up locally); `classification_qwen_4bit_r16_attn_seed42` stopped at 1026/1126 (91%, checkpoints 800/900/1000; resumes from checkpoint-1000); bundles hash-verified and L4 terminated (balance 78.85 CU); resume from `docs/findings-v2.md` §8.63 |
+| Phase-3 multi-task transfer | **resumed 2026-12-30 ~17:10 local on L4** (web session `gpu-l4-s-ass1a0-1pl2b0qfhezqt`): corrected data verified; 14 completed grid jobs skipped; `classification_qwen_4bit_r16_attn_seed42` resumed from `checkpoint-1000`; watcher running (§8.64) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -145,7 +145,7 @@ HF zero-shot base 24.0% EX fence-aware, strict 18.67%):
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: stopped 2026-12-30 at user request; 14/16 grid jobs complete + partial `classification_qwen_4bit_r16_attn` (checkpoint-1000); local backups and bundles verified; resume steps in `docs/findings-v2.md` §8.63; A3 base-only control/parser audit done (E114, commit `369e5ed`).
+- Phase-3 multi-task transfer: resumed 2026-12-30 on L4; 14 completed grid jobs restored/skipped, partial `classification_qwen_4bit_r16_attn_seed42` resumed from checkpoint-1000; watcher running (§8.63–8.64).
 
 ## Repository layout
 
