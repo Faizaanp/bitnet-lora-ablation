@@ -264,6 +264,30 @@ class TestGenerationHarness:
 
 
 class TestTaskScoringAndZeroShot:
+    def test_extraction_stop_criteria_waits_for_complete_json(self):
+        """E117: nested entity JSON must not stop at the first inner '}'."""
+        partial = '{"entities": [{"text": "Mary", "type": "PER"}'
+        complete = '{"entities": [{"text": "Mary", "type": "PER"}]}'
+        assert p3._json_object_complete(complete)
+        assert p3._json_object_complete(complete + "\n###")
+        assert not p3._json_object_complete(partial)
+        assert not p3._json_object_complete('{"entities": [')
+        assert not p3._json_object_complete("")
+        # braces inside JSON strings must not count
+        assert not p3._json_object_complete(
+            '{"entities": [{"text": "}{", "type": "PER"}')
+        assert p3._json_object_complete(
+            '{"entities": [{"text": "}{", "type": "PER"}]}')
+        tok = type("Tok", (), {
+            "decode": lambda self, *a, **k: partial})()
+        crit = p3._make_stop_criteria(tok, 0, "extraction")
+        assert crit is not None
+        assert crit[0]([[1]], None) is False
+        tok.decode = lambda *a, **k: complete
+        crit = p3._make_stop_criteria(tok, 0, "extraction")
+        assert crit is not None
+        assert crit[0]([[1]], None) is True
+
     def test_score_examples_extraction_archives_records(self, monkeypatch):
         answers = iter([
             '{"entities": [{"type": "PER", "text": "Alice"}]}',

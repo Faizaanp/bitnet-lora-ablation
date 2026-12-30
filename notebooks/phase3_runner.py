@@ -600,6 +600,42 @@ def _load_eval_model(checkpoint_dir, model_type, zero_shot=False):
                          engine="eager", base_model_dir=base_dir)
 
 
+def _json_object_complete(text):
+    """True once *text* contains a balanced top-level JSON object.
+
+    Extraction outputs are nested JSON (``{"entities": [{"text": ..., "type":
+    ...}]}``); stopping at the first ``}`` truncates the first entity object
+    and makes every prediction unparsable (E117).
+    """
+    s = text or ""
+    start = s.find("{")
+    if start < 0:
+        return False
+    depth = 0
+    in_str = False
+    esc = False
+    for ch in s[start:]:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return True
+            if depth < 0:
+                return False
+    return False
+
+
 def _make_stop_criteria(tokenizer, prompt_len, task):
     """Stop generation at the task's first structural boundary (spec §9.3)."""
     if task not in ("extraction", "classification"):
@@ -617,7 +653,7 @@ def _make_stop_criteria(tokenizer, prompt_len, task):
             except Exception:  # noqa: BLE001
                 return False
             if task == "extraction":
-                return ("}" in text) or ("\n" in text) or ("###" in text)
+                return _json_object_complete(text)
             return "\n" in text
 
     return StoppingCriteriaList([_TaskStop()])
