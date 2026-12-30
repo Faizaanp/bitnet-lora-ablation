@@ -2039,3 +2039,53 @@ Actions:
 - local watcher restarted (PID 17252, last_done from 16 metrics); local stale
   extraction val files moved aside; new remote val outputs will overwrite via
   watcher download. Commit 03a6aa2 pushed; paper test count updated 384 -> 385.
+
+
+
+### 8.66 Stop 2026-12-31 01:06 local (Phase-3 16/16 grid + 3/8 winner seeds; E118)
+
+User requested stop when the current winner job finished. A local waiter
+checked remote metrics every 45 s and fired at 2026-12-31T00:59:28 local when
+metrics reached 19 (classification_qwen_4bit_r16_attn_seed123 completed).
+
+- Local watcher killed first (0 local watchers left).
+- Remote stop log /content/stop_20261231.log: start 2026-12-30T19:31:42Z, done
+  19:35:57Z; left counts 0 for all 9 patterns. Remote state: 19 metrics
+  (16 grid + 3 winner seeds: classification_bitnet_r16_all_seed123/456 and
+  classification_qwen_4bit_r16_attn_seed123). The next winner job
+  classification_qwen_4bit_r16_attn_seed456 had just started and was killed
+  at ~40/1126 steps (dir contains run_config.json only; no checkpoint; will
+  restart fresh).
+- Corrected val metrics (after E117 fix): extraction/bitnet winner r16_all
+  entity_f1 0.836 (range 0.667-0.836), extraction/qwen r16_all 0.971
+  (0.948-0.971), classification/bitnet r16_all accuracy 0.64 (0.50-0.64),
+  classification/qwen r16_attn 0.88 (0.86-0.88). Stale all-zero extraction val
+  files preserved remotely in /content/results/phase3_stale_stopcrit_val_20261230
+  and locally in results/v2/phase3/_stale_stopcrit_val_20261230 (and in the
+  stop artifacts bundle).
+- Bundles downloaded and SHA-256 verified under
+  results/v2/_download/20261231/:
+  - phase3_runs_20261231.tgz: 3,783,075,762 B, sha256
+    a957f69918465247b605240d72dba5ff82e50d3e1817f79eabf5e7d226d53bfd
+    (411 entries; 20 run dirs incl partial seed456 dir).
+  - artifacts_20261231.tgz: 1,003,217 B, sha256
+    e8b18f3316617a7421188697180c83616591b25dc32f35e2b90cbff40d47bc6f
+    (58 entries: results/phase3 val outputs + phase3.log + stale val dir +
+    data files; tar warned dev_subset_300 files absent on this runtime).
+  - No all_weights bundle (no /content/runs Phase-2 adapters).
+  - Data caveat: classification_test.jsonl was NOT uploaded to this runtime
+    (omitted during resume; val split uses classification_train/task_splits
+    so val was unaffected); artifacts_20261231.tgz therefore lacks it. Local
+    results/v2/phase3_data_v2/classification_test.jsonl is intact (sha
+    12aa34a4...) and must be uploaded on resume along with the other four
+    corrected files.
+- Local ingestion: runs extracted (411 entries) and merged into
+  results/v2/phase3/_runs_backup (20 dirs, 19 metrics; partial seed456 dir
+  has run_config.json only); artifacts extracted and copied into results/v2.
+- Session terminated: 0 active sessions, 0 active assignments, 0.00 CU/h,
+  balance 55.93 CU. Stop state: results/v2/stop_state_20261231.json.
+  README/findings committed/pushed.
+- Remaining: 5 winner-seed jobs (classification_qwen_4bit_r16_attn_seed456
+  fresh, extraction_bitnet_r16_all seeds 123/456, extraction_qwen_4bit_r16_all
+  seeds 123/456), then test eval (12 runs x 200 examples), 4 zero-shot jobs,
+  phase3_report.py -> Tables 10-11, final paper/abstract/conclusion/tests.
