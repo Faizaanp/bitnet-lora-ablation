@@ -37,7 +37,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark + **A3 base-only TQ2_0 control**; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 24.0%† (fence-aware zero-shot; strict 18.7%), A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0% vs same-runtime base 25.3% (+19.7 pp, p<1e-4)**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **stopped 2026-12-31 ~01:06 local** at user request when `classification_qwen_4bit_r16_attn_seed123` finished: **16/16 grid + 3/8 winner-seed jobs complete (19 metrics)**; extraction val fixed/re-evaluated (E117); partial `classification_qwen_4bit_r16_attn_seed456` dir has run_config only; bundles hash-verified, L4 terminated (balance 55.93 CU); resume from `docs/findings-v2.md` §8.66 |
+| Phase-3 multi-task transfer | **resumed 2026-12-31 ~12:50 local on L4** (`gpu-l4-s-ass1a0-zsn1kx9mn08e`): all 5 corrected task files (incl `classification_test.jsonl`) verified; 19 completed runs restored/skipped; `classification_qwen_4bit_r16_attn_seed456` restarted; remaining 5 winner seeds → test eval + zero-shot → Tables 10–11 (§8.67) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -145,7 +145,7 @@ HF zero-shot base 24.0% EX fence-aware, strict 18.67%):
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: stopped 2026-12-31 at user request; 16/16 grid + 3/8 winner-seed jobs complete (19 metrics); corrected val metrics; remaining 5 winner seeds, test eval, zero-shot, report; bundles/stop state verified (§8.66).
+- Phase-3 multi-task transfer: resumed 2026-12-31 on L4; 19 completed runs restored/skipped; `classification_qwen_4bit_r16_attn_seed456` restarted; 5 winner seeds remain, then test eval + zero-shot + report (§8.66–8.67).
 
 ## Repository layout
 

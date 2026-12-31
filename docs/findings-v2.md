@@ -2089,3 +2089,38 @@ metrics reached 19 (classification_qwen_4bit_r16_attn_seed123 completed).
   fresh, extraction_bitnet_r16_all seeds 123/456, extraction_qwen_4bit_r16_all
   seeds 123/456), then test eval (12 runs x 200 examples), 4 zero-shot jobs,
   phase3_report.py -> Tables 10-11, final paper/abstract/conclusion/tests.
+
+
+
+### 8.67 Resume 2026-12-31 12:50 local (E119)
+
+User connected a fresh L4 via Colab web UI; adopted assignment
+gpu-l4-s-ass1a0-zsn1kx9mn08e (verified NVIDIA L4 23034 MiB, fresh /content,
+balance 55.93 CU). Rebuilt conferencepaper.zip from commit bd5c321 (E117 fix
+included; 141 files, sha256 64126773...); setup_runtime completed
+2026-12-31T07:16:33Z.
+
+Restore:
+- uploaded all five corrected task files from results/v2/phase3_data_v2 to
+  /content/data (including classification_test.jsonl which was missing on the
+  previous runtime) and verified hashes: extraction 9abf71f8.../8fbc1267...,
+  classification 26382325.../12aa34a4..., tasks_audit 49540f0c...;
+  phase3_runner.py sha 0cc2964a... (E117 fix) matches local.
+- built slim runs bundle from verified 20261231 stop bundle
+  (846,315,561 B): 19 completed runs with metrics/run_config/loss_history/final
+  (skipped empty partial seed456 dir; runner restarts it fresh); 19 dirs /
+  19 metrics in /content/runs_phase3.
+- uploaded and extracted artifacts_20261231.tgz (results/phase3 including
+  corrected val files + stale dir + phase3.log, data files); controls/val
+  results are present locally and on runtime.
+- launched phase3_runner --stage all at ~07:20 UTC (PID 4058): winner_configs
+  printed classification/bitnet r16_all 0.64, classification/qwen r16_attn 0.88,
+  extraction/bitnet r16_all 0.836, extraction/qwen r16_all 0.9709; skipped 3
+  completed winner runs (classification_bitnet_r16_all seed123/456,
+  classification_qwen_4bit_r16_attn seed123) and restarted
+  classification_qwen_4bit_r16_attn_seed456 fresh. Remaining: seed456
+  classification qwen, extraction_bitnet r16_all seeds 123/456, extraction
+  qwen r16_all seeds 123/456; then test eval (12 runs x 200 examples), 4
+  zero-shot jobs, phase3_report.py -> Tables 10-11 + final paper sections.
+- local watcher restarted (PID 11224; last_done derived from 19 local metrics);
+  fresh check 12:50:18 local.
