@@ -1,17 +1,17 @@
 # BitNet b1.58 LoRA for Text-to-SQL: A Deployment-Aware Study of Ternary Adaptation
 
-> **Status: Phase-2 complete; Phase-3 in flight (2026-12-29).** Methods and
-> protocol are complete and match the code in `src/`. Section 4 reports all B1
-> selection runs, B2 finalists/statistics, the engine/energy matrix, adapter-gap
-> analysis and A1–A4 escape paths (including the A3 base-only TQ2_0 control);
-> multi-task transfer is in progress and marked PENDING with no placeholder
-> numbers. Nothing here should be quoted before the Phase-3 numbers are added
-> and the Abstract/Conclusion are finalized.
+> **Status: complete (2026-12-31).** Methods and protocol match the code in
+> `src/`. Section 4 reports all B1 selection runs, B2 finalists/statistics, the
+> controlled engine/energy matrix, adapter-gap analysis, A1–A4 escape paths
+> (including the A3 base-only TQ2_0 control and fence-aware parser audit), and
+> the multi-task transfer results (Tables 10–11).
 >
-> Prior work: `docs/paper-icincds2026.md` (accepted, ICINCDS 2026). This v2
-> addresses the five ISCMI 2026 review concerns and adds four new contributions.
+> Prior work: `docs/paper-icincds2026.md` (accepted at ICINCDS 2026; not yet
+> published—must be disclosed as an accepted-not-published prior conference
+> paper when submitting v2). This v2 addresses the five ISCMI 2026 review
+> concerns and adds four new contributions.
 > Design: `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`.
-> Engineering log: `docs/findings-v2.md` (E1–E114).
+> Engineering log: `docs/findings-v2.md` (E1–E120).
 
 ---
 
@@ -23,8 +23,9 @@ a matched 4-bit Qwen2.5-3B baseline under identical data, decoding and
 statistics. Beyond a hyperparameter ablation (rank × target modules × learning
 rate), we contribute: (i) a quantification of the **adapter–kernel gap** — the
 degree to which continuous LoRA deltas are destroyed by ternary re-quantization,
-plus the accuracy/speed/memory cost of each escape path; (ii) a **same-hardware engine
-matrix** (PyTorch eager, `torch.compile`, `llama.cpp` TQ2_0) with GPU energy
+plus the accuracy/speed/memory cost of each escape path; (ii) a **controlled engine
+matrix** (PyTorch eager, `torch.compile`, CPU-only `llama.cpp` TQ2_0 on the same
+testbed; GPU HF vs CPU paths are not same-hardware) with GPU energy
 measured by NVML (the CPU-only llama.cpp path reports wall-clock throughput,
 not NVML energy); and (iii) a **multi-task transfer** test of the ternary LoRA
 recipe. All accuracy comparisons use the full Spider dev split (n = 1034), three
@@ -48,7 +49,11 @@ scoring (25.3% vs 24.0%, p=0.60). The A3-vs-HF-finalist difference (+9.3 pp,
 95% CI [+4.7, +14.0], p<1e-4) remains cross-runtime descriptive. r32 was
 selected on the curve basis; r16 reverses the Stage-A re-evaluation (55 vs 49)
 and has no full-dev run. The llama.cpp TQ2_0 base runs at 11.1 decode tok/s on
-CPU with no NVML energy. Multi-task transfer results are pending Phase-3.
+CPU with no NVML energy. Multi-task transfer confirms the pattern: on
+200-example test subsets LoRA lifts BitNet from 26.1% to 77.8±1.4% entity F1 on
+CoNLL extraction and from 14.0% to 57.8±2.5% accuracy on Banking77, while Qwen
+reaches 90.5±0.9% F1 and 91.2±0.8% accuracy (zero-shot 25.3%/28.5%);
+adaptation transfers across tasks, but the Qwen lead persists.
 
 ## 1. Introduction
 
@@ -78,8 +83,9 @@ Our contributions are:
    re-quantization, and measure four escape paths: naive ternary merge,
    dequantize–merge–recast, runtime LoRA on a ternary base, and
    adapter quantization.
-3. **A same-hardware engine matrix** covering PyTorch eager, `torch.compile`,
-   `llama.cpp` (TQ2_0), with decode/prefill throughput, time-to-first-token,
+3. **A controlled engine matrix** (same prompts and testbed; GPU HF vs
+   CPU-only `llama.cpp` TQ2_0) covering PyTorch eager, `torch.compile`,
+   and `llama.cpp` (TQ2_0), with decode/prefill throughput, time-to-first-token,
    end-to-end latency, peak memory and GPU energy (tokens/joule via NVML).
 4. **A multi-task transfer test** of the selected ternary LoRA recipe on
    structured extraction and classification, distinguishing a
@@ -247,10 +253,9 @@ both A1 variants are reported (Table 9).
 
 ## 4. Results
 
-> **Status: Phase-2 complete; Phase-3 in flight.** This section is written from
-> committed artifacts, not from memory or intention. Every number below names
-> the file or table it came from; the multi-task block marked *in flight* has no
-> artifact yet and no number is offered for it until Phase-3 lands.
+> **Status: complete (2026-12-31).** This section is written from committed
+> artifacts, not from memory or intention. Every number below names the file or
+> table it came from; multi-task results are in §4.7 and Tables 10–11.
 
 ### 4.1 What the evidence currently covers
 
@@ -263,7 +268,7 @@ both A1 variants are reported (Table 9).
 | Escape paths A1-A4 | `results/v2/escape_paths.json` + `escape_a3_base/*` | 300 (seed-42 subset) | 42 | **complete** (A1 0.0%, A1b 24.0%†, A2 36.7%, A3 45.0%, A3 base 25.3%, A4 35.0%; finalist subset 35.7%) |
 | Finalists, full dev | `results/v2/b2/<label>/eval_summary_dev.json` | 1034 | {42,123,456} | **6/6 complete** (BitNet 35.14±0.34% EX; Qwen 64.44±1.34% EX) |
 | Engine matrix, energy | `results/v2/benchmark_*.json` | 200 prompts | 42 | **complete** (3 HF / 2 llama.cpp rows in Table 6 — base TQ2_0 + A3 LoRA; 1 superseded SiLU-bug artifact excluded as provenance; CPU energy n/a) |
-| Multi-task transfer | `results/v2/phase3/*` | task splits | 42 | in flight (classification restarted after Banking77 sampling fix, E110) |
+| Multi-task transfer | `results/v2/phase3/*` | 200 test rows/task; 100 val | {42,123,456} | **complete** (CoNLL extraction F1 and Banking77 accuracy; Tables 10–11; E110 sampling + E117 parser fixes) |
 | Paired statistics | `results/v2/b2/stats_pairs_all.json` | 1034 | 3 seed-matched pairs | **complete** (seed42 Δ -27.95 pp; all-seed Δ -29.30 pp, CI [-32.11, -26.43], p<1e-4) |
 
 Selection numbers come from the locked 100-example validation sample
@@ -495,25 +500,43 @@ the artifact and Table 6. The qvac BitNet FFN activation must be squared ReLU
 (patched; E108) for valid throughput/generation; the pre-patch SILU build's
 benchmark is preserved only as provenance and excluded from Table 6.
 
-### 4.7 Multi-task transfer (in flight)
+### 4.7 Multi-task transfer (complete)
 
 Phase-3 runs CoNLL-2003-as-JSON extraction (micro entity F1) and Banking77
-intent classification (accuracy) across BitNet and Qwen2.5-3B NF4: seed-42
-grid over rank {4,16} × modules {attn, all} selected on the validation split,
-winners retrained for seeds 42/123/456, plus zero-shot base baselines. Banking77
-data was regenerated before classification training after an audit found the
-initial ordered prefix slice covered only 40/77 train and 25/77 test labels
-(E110): training uses a seed-locked random 5,000-row sample (all 77 labels) and
-test uses the full 3,080-row split (all 77 labels). Task test evaluation scores
-the seed-42 200-example subset of each task test split (the full 3,080-row
-Banking77 file). Phase-3 reports the final epoch-2 checkpoint; configuration
-selection uses the task validation split, and no best-val-epoch checkpoint
-selection is performed (no per-epoch task-EX callback). Results will be
-generated by `tools/phase3_report.py` into Tables 10–11; no numbers are quoted
-here until those artifacts land.
+intent classification (accuracy) across BitNet and Qwen2.5-3B NF4. The
+seed-42 grid over rank {4,16} × modules {attn, all} is selected on a 100-example
+validation subset; winners are retrained for seeds 42/123/456 and scored on
+the seed-42 200-example subset of each task test split; zero-shot base models
+are scored on the same test rows. Banking77 training uses a seed-locked random
+5,000-row sample covering all 77 labels and test uses the full 3,080-row split
+(all 77 labels), after an audit found the initial ordered prefix slice covered
+only 40/77 train and 25/77 test labels (E110). Phase-3 reports the final
+epoch-2 checkpoint; configuration selection uses the task validation split and
+no best-val-epoch checkpoint is selected (no per-epoch task-EX callback). A
+stop-criterion bug that truncated extraction JSON at the first inner `}` (all
+validation F1 scores 0.0) was found and fixed before test evaluation
+(balanced-brace check; E117); stale all-zero validation files are quarantined.
 
-Regenerate: `python tools/make_paper_tables.py` (tables 1–9 from artifacts),
-`python tools/phase3_report.py` (tables 10–11 once Phase-3 artifacts exist),
+Validation choices (seed 42, n=100): extraction selects r16/all for both models
+(BitNet F1 0.836, Qwen 0.971); classification selects r16/all for BitNet
+(0.64) and r16/attn for Qwen (0.88, tied with r4/all 0.88 at n=100;
+deterministic first-max order resolves the tie). Table 10 reports test results:
+LoRA lifts BitNet extraction from 26.1% zero-shot to **77.8 ± 1.4%** entity F1
+and classification from 14.0% to **57.8 ± 2.5%** accuracy; Qwen reaches
+**90.5 ± 0.9%** F1 and **91.2 ± 0.8%** accuracy (zero-shot 25.3% / 28.5%).
+Adaptation gains are **+51.7 pp** (BitNet extraction), **+65.2 pp** (Qwen
+extraction), **+43.8 pp** (BitNet classification) and **+62.7 pp** (Qwen
+classification). The Qwen lead persists on both tasks (~12.7 pp extraction,
+~33.3 pp classification), mirroring the full Spider ordering. Table 11
+classifies extraction failures over 600 test predictions per model: zero JSON
+parse failures after E117, with span-boundary errors (111 vs 36) and other
+errors (30 vs 6) dominating BitNet's gap; type errors are 53 vs 38. On the
+200-example Banking77 test subset 74/77 labels appear (1–7 examples per covered
+label), so task accuracies are estimates over a seed-locked subset; paired
+task-level CIs were not computed and seed spread is reported as s.d.
+
+Regenerate: `python tools/make_paper_tables.py` (tables 1–9 + 5/8/9 updates),
+`python tools/phase3_report.py` (tables 10–11 from Phase-3 artifacts),
 `python tools/build_zip.py` (runtime snapshot).
 
 ## 5. Limitations
@@ -570,7 +593,8 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 from artifacts),
    unavailable rather than estimated); NVML energy applies to the GPU/HF paths
    only. The TQ2_0 path required two qvac patches: LoRA tensors must bypass
    ternary `weight_quant` in conversion, and the BitNet FFN must use squared
-   ReLU instead of SiLU (E92/E108). The runtime-LoRA path also differs from HF
+   ReLU instead of SiLU (E92/E108). The engine matrix is same-prompt and
+   same-testbed, not same-hardware for the CPU TQ2_0 rows. The runtime-LoRA path also differs from HF
    evaluation in that qvac's BitNet graph does not apply the HF 8-bit activation
    quantization and uses a fixed token budget. A base-only TQ2_0 control on the
    same qvac runtime/binary/GGUF and 300 rows scores 25.33% EX (strict 9.67%
@@ -604,10 +628,19 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 from artifacts),
    random 5,000-row training sample covering all 77 labels and the full
    3,080-row test split after the original ordered prefix slice was found to
    cover only 40/77 train and 25/77 test labels (E110). Task configuration
-   selection uses the task validation split; Phase-3 evaluates the final
-   epoch-2 checkpoint (no per-epoch task-EX callback), not a best-val-epoch
-   checkpoint, and test evaluation scores the seed-42 200-example subset of
-   each task test split (the full Banking77 file is 3,080 rows).
+   selection uses the 100-example validation subset; Phase-3 evaluates the
+   final epoch-2 checkpoint (no per-epoch task-EX callback), not a
+   best-val-epoch checkpoint. Test evaluation scores the seed-42 200-example
+   subset of each task test split (Banking77 subset covers 74/77 labels at
+   1–7 examples per covered label; the full Banking77 file is 3,080 rows), so
+   task metrics are subset estimates; no paired task-level CIs were computed
+   and seed spread is reported as s.d. The extraction validation initially
+   scored all-zero F1 because the stopping criterion halted at the first inner
+   `}` of nested entity JSON; this was fixed before any test evaluation
+   (balanced-brace check, E117), stale validation files are quarantined, and
+   extraction test JSON parse failure rate is 0% (Table 11). Qwen's
+   classification validation winner r16/attn tied r4/all at 0.88 on n=100 and
+   was resolved by deterministic first-max order.
 
 **Threats to validity specific to this study:**
 
@@ -642,9 +675,9 @@ and restoring them before `--resume`. Test suite: 385 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
 parsers and the ablation→finalist handoff policy.
 
-## 7. Conclusion (Phase-3 pending)
+## 7. Conclusion
 
-The completed blocks support four claims. First, on the locked selection
+The completed blocks support five claims. First, on the locked selection
 sample the v2 sweep reverses v1's rank and module conclusions: best-epoch EX
 rises monotonically with rank (r4 40.0 < r8 48.0 < r16 50.0 < r32 52.0),
 all-modules beats both single-module arms at rank 4 (40.0 vs 34.0 MLP and 26.0
@@ -671,9 +704,14 @@ after patching the qvac FFN activation to ReLU² (the A3-vs-HF-finalist
 comparison remains cross-runtime descriptive). Fourth, the engine matrix puts
 BitNet HF eager/compile at 6.3–6.5 decode tok/s and ~486–498 J/prompt (0.113–
 0.116 tok/J), Qwen NF4 at 8.8 tok/s and 0.203 tok/J, and CPU TQ2_0 at 11.1
-(base) / 9.4 (LoRA) tok/s with energy unmeasurable on the host. Multi-task
-transfer (CoNLL-2003 extraction, Banking77 classification) is in flight and
-will be added to the Conclusion when Phase-3 artifacts land.
+(base) / 9.4 (LoRA) tok/s with energy unmeasurable on the host. Fifth, the
+ternary LoRA recipe transfers beyond Text-to-SQL (Tables 10–11, 200-example
+test subsets, three seeds): BitNet reaches 77.8 ± 1.4% entity F1 on
+CoNLL-2003 extraction and 57.8 ± 2.5% accuracy on Banking77 (zero-shot 26.1%
+and 14.0%), while Qwen reaches 90.5 ± 0.9% and 91.2 ± 0.8% (zero-shot 25.3%
+and 28.5%). Adaptation gains are large on both models (+43.8 to +65.2 pp),
+with zero test JSON parse failures; the Qwen capability lead persists on both
+tasks.
 
 ## References
 

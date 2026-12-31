@@ -12,15 +12,15 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
   mismatched evaluation subsets, inefficient eager-mode setup, no optimized
   kernels (bitnet.cpp), incomplete training details, single-seed results
   without variance analysis. Those five items drive the v2 design.
-- **v2 (this repo, in progress)**: a deployment-aware extension that fixes all
+- **v2 (this repo, complete draft)**: a deployment-aware extension that fixes all
   five concerns and adds new contributions: variance-aware LoRA ablation,
-  the adapter–kernel gap (A1–A4 escape paths), a same-hardware engine matrix
-  with energy, and multi-task transfer. Draft:
+  the adapter–kernel gap (A1–A4 escape paths), a controlled engine matrix
+  (GPU HF vs CPU-only TQ2_0) with energy, and multi-task transfer. Draft:
   `docs/paper-v2-draft.md`; design:
   `docs/specs/2026-10-21-bitnet-lora-v2-deployment-study-design.md`; running
   log: `docs/findings-v2.md`.
 
-## v2 results so far (as of 2026-12-21 22:33)
+## v2 results so far (as of 2026-12-31 23:00)
 
 > Results artifacts are kept locally under `results/v2/` (gitignored) and
 > summarized here. Paper tables are generated into `docs/tables/`.
@@ -37,7 +37,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark + **A3 base-only TQ2_0 control**; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 24.0%† (fence-aware zero-shot; strict 18.7%), A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0% vs same-runtime base 25.3% (+19.7 pp, p<1e-4)**, A4 int8/int4 35.0% |
-| Phase-3 multi-task transfer | **resumed 2026-12-31 ~12:50 local on L4** (`gpu-l4-s-ass1a0-zsn1kx9mn08e`): all 5 corrected task files (incl `classification_test.jsonl`) verified; 19 completed runs restored/skipped; `classification_qwen_4bit_r16_attn_seed456` restarted; remaining 5 winner seeds → test eval + zero-shot → Tables 10–11 (§8.67) |
+| Phase-3 multi-task transfer | **complete 2026-12-31**: 16/16 grid + 8/8 winner-seed jobs + 12 winner test evals + 4 zero-shot baselines; extraction entity F1 BitNet **77.8±1.4%** vs Qwen **90.5±0.9%** (zero-shot 26.1/25.3%); Banking77 accuracy BitNet **57.8±2.5%** vs Qwen **91.2±0.8%** (zero-shot 14.0/28.5%); Tables 10–11 generated; E110 sampling + E117 extraction stop-criterion fixes; L4 closed after completion (§8.66–8.68) |
 | Tests | passing (CPU, no GPU/network needed) |
 
 ### B1 hyperparameter sweep (locked 100-example validation sample, seed 42)
@@ -97,9 +97,10 @@ come only from full Spider dev (n=1034) with three seeds and paired tests.
 
 **Aggregate (3 seeds, mean ± sample s.d.)**: BitNet r32/all **35.14 ± 0.34% EX**
 (22.57 ± 0.36 EM); Qwen2.5-3B NF4 **64.44 ± 1.34% EX** (41.94 ± 0.83 EM).
-Both models improve over their zero-shot bases (BitNet 20.60% → 35.14%,
-+14.5 pp; Qwen 51.74% → 64.44%, +12.7 pp); Qwen's accuracy lead (~29.3 pp)
-is consistent with the 31.1 pp zero-shot base gap.
+Both models improve over their zero-shot bases: BitNet 23.89% fence-aware
+(20.60% strict) → 35.14% (+11.3 pp fence-aware / +14.5 pp strict); Qwen
+51.74% → 64.44% (+12.7 pp). Qwen's accuracy lead (~29.3 pp) is consistent with
+the 27.8 pp fence-aware zero-shot base gap (31.1 pp strict).
 
 **Paired significance (same 1034 dev rows, 10k resamples)**:
 - Seed-42 pair (selected config vs Qwen seed 42): Δ EX = **−27.95 pp**
@@ -145,7 +146,18 @@ HF zero-shot base 24.0% EX fence-aware, strict 18.67%):
 - Engine matrix (Table 6): BitNet HF eager/compile 6.3/6.5 decode tok/s,
   485.8/498.5 J/prompt, 0.116/0.113 tok/J; Qwen NF4 8.8 tok/s, 168.3 J/prompt,
   0.203 tok/J; CPU TQ2_0 base 11.1 tok/s, A3 LoRA 9.4 tok/s (CPU energy n/a).
-- Phase-3 multi-task transfer: resumed 2026-12-31 on L4; 19 completed runs restored/skipped; `classification_qwen_4bit_r16_attn_seed456` restarted; 5 winner seeds remain, then test eval + zero-shot + report (§8.66–8.67).
+- **Phase-3 multi-task transfer: complete** (Tables 10–11; 200-example seed-42
+  test subsets, 3 seeds; final-epoch checkpoints):
+  - CoNLL-2003 extraction entity F1: BitNet **0.778±0.014** vs Qwen **0.905±0.009**
+    (zero-shot 0.261 / 0.253; adaptation gains +51.7 / +65.2 pp).
+  - Banking77 accuracy: BitNet **57.8±2.5%** vs Qwen **91.2±0.8%**
+    (zero-shot 14.0% / 28.5%; adaptation gains +43.8 / +62.7 pp).
+  - Val-selected configs: extraction bitnet r16/all (val F1 0.836), qwen r16/all
+    (0.971); classification bitnet r16/all (0.64), qwen r16/attn (0.88, tied with
+    r4/all 0.88 at n=100; deterministic first-max).
+  - Extraction test failure audit (600 predictions/model): 0 JSON parse failures
+    after E117 fix; span-boundary errors 111 vs 36 (BitNet vs Qwen), type errors
+    53 vs 38, other 30 vs 6. L4 session closed after completion (balance 27.83 CU).
 
 ## Repository layout
 
@@ -154,8 +166,8 @@ HF zero-shot base 24.0% EX fence-aware, strict 18.67%):
 ├── notebooks/         # resumable Colab drivers (B1 runner, B2 pipeline, Phase-2/3)
 ├── tools/             # runtime setup, supervisor, tables, stop-weight ingest,
 │                      #   converter patch, all-seed stats
-├── docs/              # paper draft, findings log (E1–E114), specs, tables
-├── tests/             # 384 unit tests (CPU, no GPU/network)
+├── docs/              # paper draft, findings log (E1–E120), specs, tables
+├── tests/             # 385 unit tests (CPU, no GPU/network)
 ├── results/           # local results/artifacts (gitignored; not pushed)
 └── archive/           # preserved v1 history
 ```

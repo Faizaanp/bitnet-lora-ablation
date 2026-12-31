@@ -1,8 +1,10 @@
 ## Per-example analysis (auto-generated from full-dev results)
 
+_Gain vs zero-shot uses the strict 20.60% BitNet baseline; fence-aware zero-shot is 23.89% (fine-tuned outputs have 0 fences and are unchanged by fence-aware rescoring)._
+
 ### bitnet
 
-| seed | n | EX | EM | empty preds | gain vs zero-shot | finalist-only / base-only |
+| seed | n | EX | EM | empty preds | gain vs zero-shot (strict) | finalist-only / base-only |
 |---|---:|---:|---:|---:|---|---|
 | 42 | 1034 | 35.49% | 22.82% | 0 | 14.89 pp | 250 / 96 |
 | 123 | 1034 | 35.11% | 22.73% | 0 | 14.51 pp | 245 / 95 |
@@ -14,7 +16,7 @@ Structural strata (seed 42): join n=412 EX=17.0%, group_by n=277 EX=37.5%, order
 
 ### qwen_4bit
 
-| seed | n | EX | EM | empty preds | gain vs zero-shot | finalist-only / base-only |
+| seed | n | EX | EM | empty preds | gain vs zero-shot (strict) | finalist-only / base-only |
 |---|---:|---:|---:|---:|---|---|
 | 42 | 1034 | 63.44% | 41.10% | 0 | 11.7 pp | 207 / 86 |
 | 123 | 1034 | 65.96% | 41.97% | 0 | 14.22 pp | 228 / 81 |

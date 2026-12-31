@@ -1977,7 +1977,7 @@ tools/adopt_web_session.py (system Python, IPv4 force); verified NVIDIA L4
 23034 MiB, fresh /content, balance 78.60 CU.
 
 Restore:
-- rebuilt conferencepaper.zip from commit e3ad682 (141 files, sha 90... eeb23bca),
+- rebuilt conferencepaper.zip from commit e3ad682 (141 files, sha256 eeb23bca...),
   uploaded zip + setup_runtime.sh + kaggle.json; setup_runtime completed
   2026-12-30T11:34:28Z.
 - uploaded corrected task data from results/v2/phase3_data_v2 (all hashes match:
@@ -2124,3 +2124,49 @@ Restore:
   zero-shot jobs, phase3_report.py -> Tables 10-11 + final paper sections.
 - local watcher restarted (PID 11224; last_done derived from 19 local metrics);
   fresh check 12:50:18 local.
+
+
+
+### 8.68 Phase-3 COMPLETE + final paper/tables + L4 closed (E120, 2026-12-31 ~23:00 local)
+
+Phase-3 completed on L4 gpu-l4-s-ass1a0-zsn1kx9mn08e:
+- 24/24 training runs complete (16 seed-42 grid + 8 winner-seed jobs).
+- Validation winners (seed 42, n=100): extraction/bitnet r16_all 0.836,
+  extraction/qwen_4bit r16_all 0.9709, classification/bitnet r16_all 0.64,
+  classification/qwen_4bit r16_attn 0.88 (tied with r4_all 0.88; deterministic
+  first-max order).
+- Test evals (seed-42 200-example task test subsets; 3 seeds; final-epoch
+  checkpoints; zero parse failures after E117 fix):
+  * extraction entity F1: BitNet 0.7898/0.7625/0.7817 -> mean 0.7780 +/- 0.0140;
+    Qwen 0.8967/0.9146/0.9039 -> 0.9051 +/- 0.0090; zero-shot 0.2613 / 0.2530
+    (adaptation gains +51.7 / +65.2 pp).
+  * classification accuracy: BitNet 0.605/0.555/0.575 -> 0.5783 +/- 0.0252;
+    Qwen 0.920/0.905/0.910 -> 0.9117 +/- 0.0076; zero-shot 0.140 / 0.285
+    (adaptation gains +43.8 / +62.7 pp).
+  * Extraction failure audit (Table 11; 600 predictions/model): exact 406 vs
+    520; JSON parse failures 0 vs 0; type 53 vs 38; span-boundary 111 vs 36;
+    other 30 vs 6.
+  * Caveats recorded: Banking77 test subset covers 74/77 labels (1-7 per
+    covered label; full test 3,080); final-epoch checkpoint protocol; no paired
+    task-level CIs yet; Qwen val tie at 0.88.
+- tools/phase3_report.py generated docs/tables/table10_multitask.md and
+  table11_extraction_failures.md (0 PENDING); results/v2/phase3 contains
+  phase3_val_metrics.json, phase3_metrics.json, phase3_zero_shot.json + all
+  per-run summaries/results (67 JSONs, mirrored locally) and _runs_backup has
+  24/24 completed runs (metrics + final adapters).
+- Paper finalized: status complete; Abstract/Introduction/Table 4.1/§4.7/
+  Limitations 8 & 10/Conclusion updated with Phase-3 numbers and E117/tie/
+  subset-coverage disclosures; "same-hardware" engine-matrix phrasing changed
+  to "controlled engine matrix (GPU HF vs CPU-only TQ2_0; not same-hardware)";
+  test count 385; findings E-range E1-E120. README updated (Phase-3 complete,
+  zero-shot strict/fence-aware labels, tests 385, E-range); analysis_summary
+  header now labels gain vs strict zero-shot and notes fence-aware 23.89%.
+- L4 session terminated after verifying local mirror (67 JSONs, 24 metrics):
+  0 active sessions, 0 assignments, 0.00 CU/h, balance 27.83 CU.
+- Venue research done separately (see conversation): free/no-travel primary
+  recommendation Computational Linguistics (explicit substantially-extended
+  conference-paper route; free; no conference travel), with JAIR (explicit
+  accepted-not-published prior-work route, >=20% new material) and NCA
+  subscription route as free fallbacks; TMLR/ARR ineligible for this extended
+  v2 under current overlap policies; disclose v1 accepted-at-ICINCDS-not-yet-
+  published.

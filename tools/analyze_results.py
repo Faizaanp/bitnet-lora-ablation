@@ -139,11 +139,14 @@ def build_analysis(results_dir):
 
 
 def to_markdown(an):
-    lines = ["## Per-example analysis (auto-generated from full-dev results)", ""]
+    lines = ["## Per-example analysis (auto-generated from full-dev results)", "",
+             "_Gain vs zero-shot uses the strict 20.60% BitNet baseline; "
+             "fence-aware zero-shot is 23.89% (fine-tuned outputs have 0 "
+             "fences and are unchanged by fence-aware rescoring)._", ""]
     for model, data in an.get("models", {}).items():
         lines.append(f"### {model}")
         lines.append("")
-        lines.append("| seed | n | EX | EM | empty preds | gain vs zero-shot | finalist-only / base-only |")
+        lines.append("| seed | n | EX | EM | empty preds | gain vs zero-shot (strict) | finalist-only / base-only |")
         lines.append("|---|---:|---:|---:|---:|---|---|")
         for seed, rec in sorted(data["seeds"].items(), key=lambda kv: int(kv[0])):
             g = rec.get("gain_vs_zero_shot") or {}
