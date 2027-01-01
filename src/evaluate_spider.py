@@ -323,8 +323,12 @@ def evaluate(args):
 
 
 def _run_evaluation(args, model, tokenizer, examples, db_map):
-    """Generate + score `examples` with an already loaded model."""
+    """Generate + score `examples` with an already loaded model.
 
+    E122: each completed row is appended to
+    ``eval_results_<split>.partial.jsonl`` and reloaded on restart so a long
+    full-dev evaluation survives a Colab runtime reclaim without starting over.
+    """
     # Generate + evaluate
     results = []
     ex_correct = 0
@@ -333,13 +337,58 @@ def _run_evaluation(args, model, tokenizer, examples, db_map):
     db_missing = 0        # E17 B#6: rows whose db could not be resolved
     component_totals = defaultdict(lambda: {"correct": 0, "total": 0, "vacuous": 0})
     difficulty_stats = defaultdict(lambda: {"total": 0, "ex": 0, "em": 0})
+    os.makedirs(args.output_dir, exist_ok=True)
+    partial_path = os.path.join(
+        args.output_dir, f"eval_results_{args.eval_split}.partial.jsonl")
+    if os.path.isfile(partial_path):
+        with open(partial_path, encoding="utf-8") as pf:
+            for line in pf:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:  # noqa: BLE001 - truncated trailing line
+                    break
+                idx = row.get("idx")
+                if idx != len(results) or idx >= len(examples):
+                    break
+                if examples[idx].get("gold_sql") != row.get("gold_sql"):
+                    break
+                results.append(row)
+        if results:
+            for r in results:
+                is_ex = bool(r.get("execution_match"))
+                is_em = bool(r.get("exact_match"))
+                ex_correct += int(is_ex)
+                em_correct += int(is_em)
+                timeouts += int(bool(r.get("ex_timeout")))
+                db_missing += int(not r.get("db_path_resolved", True))
+                for comp, match in (r.get("components") or {}).items():
+                    component_totals[comp]["total"] += 1
+                    if match is True:
+                        component_totals[comp]["correct"] += 1
+                    elif match is None:
+                        component_totals[comp]["vacuous"] += 1
+                diff = r.get("difficulty", "") or "unknown"
+                difficulty_stats[diff]["total"] += 1
+                if is_ex:
+                    difficulty_stats[diff]["ex"] += 1
+                if is_em:
+                    difficulty_stats[diff]["em"] += 1
+            print(f"  [resume] loaded {len(results)}/{len(examples)} "
+                  f"partial rows from {partial_path}")
+    resumed_n = len(results)
 
     t_start = time.time()
     stopping_criteria = get_sql_stopping_criteria(tokenizer)
     for i, ex in enumerate(examples):
+        if i < len(results):
+            continue
         if (i + 1) % 10 == 0 or i == 0:
             elapsed = time.time() - t_start
-            rate = (i + 1) / elapsed if elapsed > 0 else 0
+            done_now = max(1, i + 1 - len(results))
+            rate = done_now / elapsed if elapsed > 0 else 0
             eta = (len(examples) - i - 1) / rate if rate > 0 else 0
             print(f"  Processing {i+1}/{len(examples)}... ({rate:.2f} ex/s, ETA {eta/60:.1f} min)")
 
@@ -421,7 +470,7 @@ def _run_evaluation(args, model, tokenizer, examples, db_map):
         if is_em:
             difficulty_stats[difficulty]["em"] += 1
 
-        results.append({
+        row = {
             "idx": i,
             "question": ex.get("question", "")[:200],
             "prompt_chars": len(ex["prompt"]),
@@ -435,7 +484,10 @@ def _run_evaluation(args, model, tokenizer, examples, db_map):
             "difficulty": difficulty,
             "db_path_resolved": bool(db_path),
             "components": components,
-        })
+        }
+        results.append(row)
+        with open(partial_path, "a", encoding="utf-8") as pf:
+            pf.write(json.dumps(row) + "\n")
 
     eval_time = time.time() - t_start
     total = len(examples)
@@ -497,6 +549,7 @@ def _run_evaluation(args, model, tokenizer, examples, db_map):
         # the documented heuristic — state it in the artifact.
         "difficulty_source": "heuristic classify_difficulty (Spider copy ships no gold labels)",
         "eval_time_sec": round(eval_time, 1),
+        "resumed_rows": resumed_n,
         "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2),
     }
     summary.update({
