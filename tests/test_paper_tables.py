@@ -103,6 +103,13 @@ class TestSignificanceTable:
     def test_pending_without_pair(self):
         assert pt.PENDING in pt.table_significance(None)
 
+    def test_zero_p_value_renders_less_than_1e4(self):
+        pair = {"bootstrap": {"delta": 0.0, "p_value": 0.0},
+                "randomization": {"p_value": 0.0}}
+        md = pt.table_significance(pair)
+        assert "0.0000" not in md
+        assert "<1e-4" in md
+
     def test_a3_same_runtime_base_control_row(self):
         ab = {"a3_lora_vs_base": {
             "bootstrap": {"delta": 0.35, "ci_low": 0.28, "ci_high": 0.42,

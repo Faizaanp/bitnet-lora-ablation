@@ -17,43 +17,28 @@
 
 ## Abstract
 
-We study Low-Rank Adaptation of a natively ternary (1.58-bit) language model,
-BitNet b1.58-2B-4T, for cross-domain Text-to-SQL on Spider, and compare it with
-a matched 4-bit Qwen2.5-3B baseline under identical data, decoding and
-statistics. Beyond a hyperparameter ablation (rank × target modules × learning
-rate), we contribute: (i) a quantification of the **adapter–kernel gap** — the
-degree to which continuous LoRA deltas are destroyed by ternary re-quantization,
-plus the accuracy/speed/memory cost of each escape path; (ii) a **controlled engine
-matrix** (PyTorch eager, `torch.compile`, CPU-only `llama.cpp` TQ2_0 on the same
-testbed; GPU HF vs CPU paths are not same-hardware) with GPU energy
-measured by NVML (the CPU-only llama.cpp path reports wall-clock throughput,
-not NVML energy); and (iii) a **multi-task transfer** test of the ternary LoRA
-recipe. All accuracy comparisons use the full Spider dev split (n = 1034), three
-seeds and paired significance tests. On full Spider dev (n=1034, 3 seeds),
-LoRA lifts BitNet from 20.60% strict (23.89% under a fence-aware extractor;
-zero-shot outputs are markdown-fenced) to 35.14±0.34% EX and Qwen2.5-3B NF4
-from 51.74% to 64.44±1.34% EX; the Qwen lead is 29.3 pp (all-seed hierarchical
-paired bootstrap 95% CI [-32.1, -26.4] pp, p<1e-4). On the 300-example
-deployment subset, naive latent ternary merge of the curve-selected r32 adapter
-collapses to 0.0% EX (2.92% symbol flips); the derived ternary-grid merge
-endpoint is 24.0% fence-aware (= zero-shot base; strict 18.7%; derived by the
-margin proof, not an independently measured run), BF16 dequantize-merge
-reaches 36.7%, HF fake-quantized int8/int4 adapters retain 35.0% (not a TQ2_0
-runtime measurement), and runtime LoRA on CPU TQ2_0 reaches 45.0% after
-fixing a BitNet FFN activation bug in the qvac kernel (ReLU² instead of SiLU).
-A base-only TQ2_0 control on the same qvac runtime scores 25.3% EX (76/300;
-strict 9.7% because base outputs are markdown-fenced), so the same-runtime
-adapter gain is +19.7 pp (95% CI [+14.0, +25.3], p<1e-4) and qvac base is
-statistically indistinguishable from the HF zero-shot base under fence-aware
-scoring (25.3% vs 24.0%, p=0.60). The A3-vs-HF-finalist difference (+9.3 pp,
-95% CI [+4.7, +14.0], p<1e-4) remains cross-runtime descriptive. r32 was
-selected on the curve basis; r16 reverses the Stage-A re-evaluation (55 vs 49)
-and has no full-dev run. The llama.cpp TQ2_0 base runs at 11.1 decode tok/s on
-CPU with no NVML energy. Multi-task transfer confirms the pattern: on
-200-example test subsets LoRA lifts BitNet from 26.1% to 77.8±1.4% entity F1 on
-CoNLL extraction and from 14.0% to 57.8±2.5% accuracy on Banking77, while Qwen
-reaches 90.5±0.9% F1 and 91.2±0.8% accuracy (zero-shot 25.3%/28.5%);
-adaptation transfers across tasks, but the Qwen lead persists.
+We present a deployment audit of Low-Rank Adaptation (LoRA) on a natively
+ternary (1.58-bit) language model, BitNet b1.58-2B-4T, for cross-domain
+Text-to-SQL on Spider, compared with Qwen2.5-3B NF4 under shared data, decoding
+and paired statistics. The study combines a rank/module/learning-rate ablation
+with full-dev finalist evaluation (n=1034, three seeds, paired tests), an
+adapter–kernel gap analysis with four escape paths, a controlled engine/energy
+matrix (GPU HF vs CPU-only llama.cpp TQ2_0), and multi-task transfer (CoNLL-2003
+extraction, Banking77 classification). LoRA lifts BitNet from 20.60% strict
+(23.89% fence-aware) to 35.14±0.34% EX and Qwen from 51.74% to 64.44±1.34% EX;
+the Qwen lead is 29.3 pp (hierarchical 95% CI [-32.1, -26.4] pp, p<1e-4), with
+errors concentrated on compositional SQL. On a seed-42 300-example subset,
+naive latent ternary merge collapses BitNet to 0.0% EX (2.92% symbol flips),
+while BF16 dequantize-merge reaches 36.7%, HF fake-quantized int8/int4 adapters
+retain 35.0%, and runtime LoRA on qvac TQ2_0 reaches 45.0% after a ReLU² FFN
+fix. A base-only TQ2_0 control scores 25.3% (strict 9.7%, outputs
+markdown-fenced), making the same-runtime adapter gain +19.7 pp (95% CI
+[+14.0, +25.3], p<1e-4); the A3-vs-HF-finalist gap (+9.3 pp) remains
+cross-runtime descriptive. r32 is the curve-selected configuration; an r16
+Stage-A re-evaluation reverses the ranking (55 vs 49). Multi-task transfer
+confirms the pattern: BitNet reaches 77.8±1.4% entity F1 on extraction and
+57.8±2.5% accuracy on Banking77 (Qwen 90.5±0.9%, 91.2±0.8%), with large
+adaptation gains on both.
 
 ## 1. Introduction
 
@@ -67,8 +52,9 @@ whether it can be *adapted* to a structured generation task and *served* on
 commodity hardware at a cost advantage over mature 4-bit pipelines.
 
 We answer that question empirically for one task family (cross-domain
-Text-to-SQL) on one commodity GPU class (NVIDIA L4), with a matched 4-bit
-baseline and a pre-registered analysis protocol.
+Text-to-SQL on Spider [1]) on one commodity GPU class (NVIDIA L4), with a
+Qwen2.5-3B NF4 reference baseline [20] and a spec-defined analysis protocol
+with documented deviations.
 
 Our contributions are:
 
@@ -97,57 +83,75 @@ fused kernels, and several common defaults (`remove_unused_columns`,
 epoch-only checkpointing, tokenizer regex handling) silently corrupt or waste
 training on this model class. Each is documented with its failure signature.
 
+**Relation to our prior accepted paper (v1).** An earlier single-seed,
+T4-based ablation study was accepted at ICINCDS 2026 and is not yet published
+[22]. v2 retains the Spider task formulation [1], the prompt/schema pipeline,
+and the general LoRA ablation axes [2], but its reported evidence is new: the
+L4 three-epoch sweep (which reverses v1's rank, module and learning-rate
+conclusions), the three-seed full-dev finalists and paired statistics, all
+adapter-gap and escape-path experiments including the A3 base-only control and
+fence-aware parser audit, the controlled engine/energy matrix, the corrected
+CoNLL/Banking77 transfer study [18,19], and the artifact/test harness. The v1
+paper reported single-seed r4/attention 33.0% EX vs Qwen 57.0% EX on T4; it is
+cited as prior work and this overlap is disclosed in the cover letter for
+journal submission.
+
 ## 2. Related Work
 
-**Text-to-SQL.** Spider established cross-domain evaluation over 166 databases
-with disjoint train/dev schemas. Neural approaches (IRNet, RAT-SQL) added
-schema encoders; grammar-constrained decoding (PICARD) improved validity;
-prompted proprietary models dominate leaderboards but are not deployable
-offline. Fine-tuned small models in the 50–70% EX range remain the practical
-baseline for on-premises deployment.
+**Text-to-SQL.** Spider [1] established cross-domain evaluation over 166
+databases with disjoint train/dev schemas. Neural approaches (IRNet [6],
+RAT-SQL [5]) added schema encoders; grammar-constrained decoding (PICARD [7])
+improved validity; prompted proprietary models dominate leaderboards but are
+not deployable offline. Fine-tuned small models in the 50–70% EX range remain
+the practical baseline for on-premises deployment.
 
-**Extreme quantization.** PTQ (GPTQ, AWQ) and QLoRA-style 4-bit finetuning are
-well studied. BitNet b1.58 introduced native ternary training with absmean
-quantization and reported perplexity parity at matched parameter counts, with
-large theoretical energy savings on specialized kernels.
+**Extreme quantization.** PTQ (GPTQ [8], AWQ [9]), QLoRA-style 4-bit
+finetuning [3], and 8-bit block-wise methods [10] are well studied. BitNet
+[12] and BitNet b1.58 [4,13] introduced
+native ternary training with absmean quantization and reported perplexity
+parity at matched parameter counts, with large theoretical energy savings on
+specialized kernels.
 
 **Ternary adaptation.** Concurrent work establishes that continuous adapters
-do not compose with ternary weights without care: BitLoRA constrains adapter
-matrices to the ternary domain for on-device federated use; low-rank ternary
-multiplicative adaptation expresses sign-flips and zeroing as merges into the
-ternary base; BitDistill distils full-precision students into ternary weights
-for tasks; QVAC Fabric provides a cross-platform LoRA finetuning path for
-BitNet. Our contribution is complementary and, to our knowledge, the first
-*deployment audit* on a structured generation task: we quantify what happens to
-a standard (continuous) LoRA adapter when it meets production ternary kernels,
-and we measure the resulting accuracy–latency–energy frontier against a 4-bit
-baseline on identical hardware.
+do not compose with ternary weights without care: BitLoRA [14] constrains
+adapter matrices to the ternary domain for on-device federated use; low-rank
+ternary multiplicative adaptation [15] expresses sign-flips and zeroing as
+merges into the ternary base; BitDistill [16] distils full-precision students
+into ternary weights for tasks; QVAC Fabric [17] provides a cross-platform
+LoRA finetuning path for BitNet. Our contribution is complementary: we
+quantify what happens to a standard (continuous) LoRA adapter when it meets
+production ternary kernels on a structured generation task, and we measure the
+resulting accuracy–latency–energy frontier relative to a 4-bit Qwen2.5-3B NF4
+reference baseline [20] on the same testbed (GPU HF versus CPU-only TQ2_0).
 
 ## 3. Methodology
 
 ### 3.1 Base models
 
-- **BitNet b1.58-2B-4T** (`microsoft/bitnet-b1.58-2B-4T-bf16`): 2.4B
+- **BitNet b1.58-2B-4T** (`microsoft/bitnet-b1.58-2B-4T-bf16`) [4,13]: 2.4B
   parameters, ternary weights, BF16 activations. Loaded natively by
   `transformers` (verified on 5.21–5.24); the exact snapshot revision is
   recorded in every run's `metrics.json`.
-- **Qwen2.5-3B, NF4 4-bit** (`bitsandbytes`, double quantization): the matched
-  baseline. "Matched" means identical data, splits, decoding and evaluation
-  statistics; the LoRA recipe differs by design: Qwen uses the spec's canonical
-  recipe (r = 4, attention-only, lr = 2e-4, α = 8) while BitNet uses the
-  curve-selected winner (r = 32, all modules, lr = 1e-4; harness-sensitive vs
-  r16, §4.2; r16 has no full-dev evaluation), so the tuning
-  asymmetry favours BitNet. Effective batch is 8 for both (BitNet micro-batch
-  1 × grad-accum 8; Qwen micro-batch 2 × grad-accum 4).
+- **Qwen2.5-3B, NF4 4-bit** (`bitsandbytes`, double quantization) [20]: the
+  reference baseline. "Reference" means identical data, splits, decoding and
+  evaluation statistics; the LoRA recipe differs by design: Qwen uses the
+  spec's canonical recipe (r = 4, attention-only, lr = 2e-4, α = 8) while
+  BitNet uses the curve-selected instance (r = 32, all modules, lr = 1e-4;
+  harness-sensitive vs r16, §4.2; r16 has no full-dev evaluation), so the
+  tuning asymmetry favours BitNet. Effective batch is 8 for both (BitNet
+  micro-batch 1 × grad-accum 8; Qwen micro-batch 2 × grad-accum 4).
 
 ### 3.2 Data and splits
 
-Spider 1.0 (Kaggle mirror, verified 166 SQLite databases). The official train
+Spider 1.0 [1] (Kaggle mirror, verified 166 SQLite databases). The official train
 split (7,000 examples) is divided 80/20 into 5,600 train / 1,400 validation
 with a fixed seed; the official dev split (1,034 examples) is held out for all
 reported numbers. A **locked 100-example sample** of the validation split,
 generated once and archived with its index manifest and SHA-256, is used only
-for hyperparameter selection.
+for hyperparameter selection. Because this selection validation is a random
+split of the official training set, it shares databases with training rather
+than reproducing Spider's cross-domain dev shift; this is a winner's-curse
+contributor noted in §4.5.
 
 *Documented limitation:* this Spider release ships **no gold difficulty
 labels**. Difficulty strata in the paper therefore come from a documented
@@ -157,7 +161,8 @@ not a stratified one, and `data_audit.json` records this explicitly.
 
 ### 3.3 LoRA configuration and training
 
-Frozen ternary base; continuous adapters on a subset of projections
+Frozen ternary base; continuous LoRA [2] adapters (implemented with PEFT [11])
+on a subset of projections
 (q,k,v,o = attention; gate,up,down = MLP; or all seven). Sweep (nine runs):
 rank r ∈ {4, 8, 16, 32} at all-modules; the target-set ablation ∈ {all,
 attention, MLP} anchored at r = 4; and learning rate ∈ {5e-5, 1e-4, 2e-4, 5e-4}
@@ -184,14 +189,16 @@ validation EX on the locked sample (protocol recorded in
 ### 3.4 Evaluation
 
 Execution Accuracy (EX) is primary: predicted and gold SQL are executed on the
-same SQLite database and result sets compared, with a 5-second wall-clock
-guard. Execution timeouts are recorded separately (`ex_timeout`) and never
-silently counted as correct (they score zero in paired vectors); every reported
-finalist evaluation had zero `ex_timeouts` and zero `db_missing`. Generation
-timeouts (120 s) yield an empty prediction, recorded in the per-example results.
-Exact Match (EM) is secondary and compares normalized SQL with **case-sensitive
-string literals**. Component scores exclude clauses absent from both queries
-(vacuously-true clauses previously inflated clause accuracy to ~99%).
+same SQLite database and result sets are compared with set semantics (row
+order and duplicate multiplicity are ignored; two empty results match), with a
+5-second wall-clock guard. Execution timeouts are recorded separately
+(`ex_timeout`) and never silently counted as correct (they score zero in paired
+vectors); every reported finalist evaluation had zero `ex_timeouts` and zero
+`db_missing`. Generation timeouts (120 s) yield an empty prediction, recorded
+in the per-example results. Exact Match (EM) is secondary and compares
+normalized SQL with **case-sensitive string literals**. Component scores
+exclude clauses absent from both queries (vacuously-true clauses previously
+inflated clause accuracy to ~99%).
 
 ### 3.5 Finalists and statistics
 
@@ -199,9 +206,13 @@ Three seeds {42, 123, 456} for the selected ternary configuration and for the
 Qwen baseline; all finalists evaluated on the full 1,034-example dev split;
 zero-shot baselines reported for both models. Uncertainty: seed mean ± s.d.;
 significance: paired bootstrap over examples (10k resamples) with approximate
-randomization as a robustness check; paired vectors are asserted row-aligned
-before testing, keyed on the evaluator's per-example index (unique by
-construction) rather than on question text, which can repeat.
+randomization as a robustness check. In the all-seed hierarchical bootstrap,
+examples are resampled once per replicate and the fixed seed pair deltas are
+averaged; the interval therefore reflects example-sampling uncertainty, not
+seed-population variance (seed variance is reported separately as s.d.).
+Paired vectors are asserted row-aligned before testing, keyed on the
+evaluator's per-example index (unique by construction) rather than on question
+text, which can repeat.
 
 Each evaluated row records the checkpoint it loaded, and a row whose
 best-epoch adapter is unavailable is reported with that provenance instead of
@@ -211,7 +222,7 @@ are in §4.5 (Tables 4–5).
 
 ### 3.6 Engine matrix and energy
 
-Paths: PyTorch eager, `torch.compile`, and `llama.cpp` with TQ2_0 (1024-token
+Paths: PyTorch eager, `torch.compile`, and `llama.cpp` [21] with TQ2_0 (1024-token
 context, flash-attention on — dev-eval-lossless since P99 dev prompt length is
 890 tokens) for both the base and the runtime-LoRA (A3) path. Metrics:
 decode/prefill tokens/s, time-to-first-token, end-to-end latency, peak memory,
@@ -222,7 +233,8 @@ decoding (`--temp 0 --seed 42` for llama.cpp). The qvac BitNet graph required
 two compatibility fixes: LoRA tensors must bypass ternary `weight_quant` during
 conversion, and the FFN must use squared ReLU (`LLM_FFN_RELU_SQR`) rather than
 SiLU, matching the HF config's `hidden_act: relu2`; both patches are
-idempotent, committed, and applied during provisioning.
+idempotent, committed, and applied during provisioning of QVAC Fabric [17]
+(pinned to revision `6b83d227…` for the reported runs).
 
 ### 3.7 Adapter–kernel gap protocol (r32 finalist; r4 analytic check in §4.3)
 
@@ -304,7 +316,7 @@ epoch-2 evaluation was killed mid-run when the runtime was stopped, and the
 epoch adapter had not yet been written, so the cell is a genuine loss (—) rather
 than an omission; its wall-clock (*) is estimated as 1.78 h measured after the
 resume plus ~1.24 h before it, and is marked as estimated in the artifact.
-† The r32 cell is the pre-registered curve-selected winner only; the standalone
+† The r32 cell is the spec-defined curve-selected instance only; the standalone
 Stage-A re-evaluation of the same exact epoch-3 adapters reverses the ordering
 (r16 55.0 vs r32 49.0). r16 has no full-dev evaluation, so we do not claim r32
 is definitively better.
@@ -313,7 +325,7 @@ The numbers in this table are B1's own per-epoch evaluations, i.e. each value
 was produced by the model as it existed at that step. The later selection pass
 re-evaluates each run from whatever adapter survived; Table 1 reports both
 columns side by side (curve best EX = selection basis; Stage-A re-eval EX =
-standalone re-evaluation). Where the two disagree, the pre-registered
+standalone re-evaluation). Where the two disagree, the spec-defined
 selection basis is the B1 curve: r32 wins on the curve (52.0 vs r16 50.0) while
 r16 wins on the standalone re-evaluation (55.0 vs r32 49.0). Both r16 and r32
 were evaluated from their exact epoch-3 adapters, so this is harness variance
@@ -379,8 +391,10 @@ fences and are unchanged), Table 9 reports the measured escape frontier:
   artifact.
 - **A1b ternary-grid merge:** **0.0 changed symbols** by the margin proof (<1
   in every layer). No merged-model inference was run: the merged model equals
-  the base by construction, so its EX is the fence-aware HF zero-shot base on
-  the same 300 rows (**24.0% EX / 5.0% EM**, 72/300; strict 18.67% / 4.67%).
+  the base by construction, so its HF endpoint is the fence-aware HF zero-shot
+  base on the same 300 rows (**24.0% EX / 5.0% EM**, 72/300; strict 18.67% /
+  4.67%). On the qvac TQ2_0 runtime the corresponding base-only control scores
+  25.33% EX (76/300), not 24.0%; the two are different model/runtime endpoints.
   This is a derived analytic endpoint, not an independent measurement.
 - **A2 dense BF16 (dequantize ternary base → merge LoRA → dense run):**
   **36.67% EX / 22.0% EM**, 110/300, 4.98 GB VRAM, 15.5 min (4.84 GB checkpoint;
@@ -470,11 +484,13 @@ bootstrap gives Δ = -29.30 pp (95% CI [-32.11, -26.43], p<1e-4; per-seed
 Any-of-three-seeds oracle EX is 42.84% (BitNet) and 73.98% (Qwen), and the
 selection-sample ordering (Qwen 69-82 vs BitNet 41-57) anticipates the
 full-dev ordering; selection-best epochs overestimate full-dev accuracy by
-~14-30 pp, a winner's-curse/selection-sample caveat reported rather than
+~16–22 pp, a winner's-curse/selection-sample caveat reported rather than
 hidden.
 
 Per-example structure explains where the gap lives (seed 42; heuristic SQL
-strata): BitNet vs Qwen EX on JOIN prompts 17.0% vs 42.5% (n=412), GROUP BY
+strata; strata are non-exclusive because a query can contain multiple clauses,
+so counts sum to more than 1034): BitNet vs Qwen EX on JOIN prompts 17.0% vs
+42.5% (n=412), GROUP BY
 37.5% vs 52.0% (n=277), ORDER BY 43.1% vs 61.0% (n=241), HAVING 29.1% vs
 51.9% (n=79), set operations 9.8% vs 39.0% (n=82), subqueries 14.5% vs
 44.6% (n=83). BitNet's errors concentrate on compositional SQL; Qwen's lead
@@ -484,9 +500,9 @@ is broad rather than confined to one stratum.
 
 On 200 fixed prompts (3 warmups; Table 6), PyTorch eager and `torch.compile`
 BitNet both decode at ~6.3–6.5 tok/s with TTFT 161–165 ms, 4.96 GB peak VRAM
-and NVML energy 485.8 / 498.5 J per prompt (0.113–0.116 tok/J); compile adds
-almost nothing at batch 1 because decode is dominated by per-token weight
-quantization/matmul overhead. Qwen2.5-3B NF4 eager decodes at 8.8 tok/s,
+and NVML energy 485.8 / 498.5 J per prompt (0.113–0.116 tok/J); in this setup
+`torch.compile` adds little latency at batch 1, and we did not profile the
+kernel-level breakdown. Qwen2.5-3B NF4 eager decodes at 8.8 tok/s,
 prefill 1883 tok/s, TTFT 145 ms, 2.11 GB VRAM, 168.3 J/prompt (0.203 tok/J).
 The CPU-only `llama.cpp` TQ2_0 base path decodes at **11.1 tok/s** with no
 measurable NVML energy/VRAM (n/a); its TTFT/prefill means over valid rows are
@@ -502,8 +518,8 @@ benchmark is preserved only as provenance and excluded from Table 6.
 
 ### 4.7 Multi-task transfer (complete)
 
-Phase-3 runs CoNLL-2003-as-JSON extraction (micro entity F1) and Banking77
-intent classification (accuracy) across BitNet and Qwen2.5-3B NF4. The
+Phase-3 runs CoNLL-2003-as-JSON extraction [18] (micro entity F1) and Banking77
+intent classification [19] (accuracy) across BitNet and Qwen2.5-3B NF4 [20]. The
 seed-42 grid over rank {4,16} × modules {attn, all} is selected on a 100-example
 validation subset; winners are retrained for seeds 42/123/456 and scored on
 the seed-42 200-example subset of each task test split; zero-shot base models
@@ -530,10 +546,19 @@ classification). The Qwen lead persists on both tasks (~12.7 pp extraction,
 ~33.3 pp classification), mirroring the full Spider ordering. Table 11
 classifies extraction failures over 600 test predictions per model: zero JSON
 parse failures after E117, with span-boundary errors (111 vs 36) and other
-errors (30 vs 6) dominating BitNet's gap; type errors are 53 vs 38. On the
-200-example Banking77 test subset 74/77 labels appear (1–7 examples per covered
-label), so task accuracies are estimates over a seed-locked subset; paired
-task-level CIs were not computed and seed spread is reported as s.d.
+errors (30 vs 6) dominating BitNet's gap; type errors are 53 vs 38. Paired
+bootstrap statistics from the per-example records (`tools/phase3_paired_stats.py`,
+`results/v2/phase3/phase3_paired_stats.json`; 10k resamples) confirm the
+ordering on every seed: extraction micro-F1 differences (BitNet minus Qwen)
+-0.107 (95% CI [-0.153, -0.062]), -0.152 [-0.200, -0.107] and -0.122 [-0.165,
+-0.080]; classification accuracy differences -31.5 pp [-38.5, -24.5], -35.0 pp
+[-42.0, -28.0] and -33.5 pp [-40.5, -26.5] (seeds 42/123/456); bootstrap and
+randomization p<1e-4 throughout. Adaptation gains over zero-shot are also
+significant on every seed: extraction BitNet +50.1 to +52.9 pp, Qwen +64.4 to
++66.2 pp; classification BitNet +41.5 to +46.5 pp, Qwen +62.0 to +63.5 pp.
+On the 200-example Banking77 test subset 74/77 labels appear (1–7 examples per
+covered label), so task accuracies are estimates over a seed-locked subset;
+seed spread is also reported as s.d.
 
 Regenerate: `python tools/make_paper_tables.py` (tables 1–9 + 5/8/9 updates),
 `python tools/phase3_report.py` (tables 10–11 from Phase-3 artifacts),
@@ -633,14 +658,22 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 + 5/8/9 updates),
    best-val-epoch checkpoint. Test evaluation scores the seed-42 200-example
    subset of each task test split (Banking77 subset covers 74/77 labels at
    1–7 examples per covered label; the full Banking77 file is 3,080 rows), so
-   task metrics are subset estimates; no paired task-level CIs were computed
-   and seed spread is reported as s.d. The extraction validation initially
-   scored all-zero F1 because the stopping criterion halted at the first inner
-   `}` of nested entity JSON; this was fixed before any test evaluation
-   (balanced-brace check, E117), stale validation files are quarantined, and
-   extraction test JSON parse failure rate is 0% (Table 11). Qwen's
-   classification validation winner r16/attn tied r4/all at 0.88 on n=100 and
-   was resolved by deterministic first-max order.
+   task metrics are subset estimates; paired seed-level bootstrap and
+   randomization tests are reported in §4.7 (10k resamples; classification
+   accuracy and extraction micro-F1), together with seed s.d. The extraction
+   validation initially scored all-zero F1 because the stopping criterion
+   halted at the first inner `}` of nested entity JSON; this was fixed before
+   any test evaluation (balanced-brace check, E117), stale validation files are
+   quarantined, and extraction test JSON parse failure rate is 0% (Table 11).
+   Qwen's classification validation winner r16/attn tied r4/all at 0.88 on
+   n=100 and was resolved by deterministic first-max order.
+11. **Baseline and ablation scope.** Qwen receives a single canonical recipe
+   (r4/attn, lr 2e-4) without a selection-sample sweep, and the BitNet sweep is
+   factor-at-a-time (rank at lr 1e-4/all-modules; modules and LR anchored at
+   r4), so learning-rate × rank/module interactions are not identified.
+   Differences between the two models therefore describe these two pipelines,
+   not a causal quantization effect; the asymmetry favours BitNet in tuning
+   budget. Ternary-native adapters are not trained (Limitation 7).
 
 **Threats to validity specific to this study:**
 
@@ -671,24 +704,31 @@ Regenerate: `python tools/make_paper_tables.py` (tables 1–9 + 5/8/9 updates),
 Code, protocol and tests are in this repository. `tools/setup_runtime.sh`
 provisions a fresh runtime idempotently; `tools/supervisor.py` runs the study
 unattended and survives runtime reclamation by mirroring checkpoints locally
-and restoring them before `--resume`. Test suite: 385 tests covering masking
+and restoring them before `--resume`. Test suite: 386 tests covering masking
 correctness, statistics, evaluation semantics, callback behaviour, engine/energy
-parsers and the ablation→finalist handoff policy.
+parsers and the ablation→finalist handoff policy. A reviewer-facing artifact
+bundle (per-example JSONs, manifests/hashes, selection/statistics/paired JSONs,
+and Phase-3 results; weights excluded for size) is assembled by
+`tools/build_artifact_bundle.py` and documented in `docs/artifact-availability.md`;
+qvac is pinned to revision `6b83d2277393ac288dedeaabbef0d143a05cffbf` and the
+runtime environment pins are recorded there.
 
 ## 7. Conclusion
 
 The completed blocks support five claims. First, on the locked selection
-sample the v2 sweep reverses v1's rank and module conclusions: best-epoch EX
-rises monotonically with rank (r4 40.0 < r8 48.0 < r16 50.0 < r32 52.0),
-all-modules beats both single-module arms at rank 4 (40.0 vs 34.0 MLP and 26.0
-attention), and learning rate is monotone at the r4-attn anchor (5e-5 18.0 <
-1e-4 26.0 < 2e-4 37.0 < 5e-4 49.0). The ranking of r16 vs r32 is
-harness-sensitive (curve r32 > r16; standalone re-eval r16 > r32) and is
-reported with both columns. Second, LoRA adaptation works on both bases on
-full Spider dev (n=1034, 3 seeds): BitNet r32/all 35.14 ± 0.34% EX vs 23.89%
-fence-aware zero-shot (20.60% strict; +11.3 pp fence-aware / +14.5 pp strict)
-and Qwen2.5-3B NF4 64.44 ± 1.34% EX vs 51.74% zero-shot (+12.7 pp). Qwen's
-accuracy lead is 29.30 pp (hierarchical paired-bootstrap
+sample the curve-based v2 sweep reverses v1's rank and module conclusions:
+curve-best EX is r4 40.0 < r8 48.0 < r16 50.0 < r32 52.0, all-modules beats
+both single-module arms at rank 4 (40.0 vs 34.0 MLP and 26.0 attention), and
+learning rate is monotone at the r4-attn anchor (5e-5 18.0 < 1e-4 26.0 <
+2e-4 37.0 < 5e-4 49.0). However, on the identical epoch-3 adapters the
+standalone Stage-A re-evaluation ranks r16 55.0 above r32 49.0; the rank
+ordering is harness-sensitive, so we claim only the spec-defined curve
+selection of r32 (and, if run, its full-dev comparison), not monotonic
+superiority, and report both columns. Second, LoRA adaptation works on both
+bases on full Spider dev (n=1034, 3 seeds): BitNet r32/all 35.14 ± 0.34% EX vs
+23.89% fence-aware zero-shot (20.60% strict; +11.3 pp fence-aware / +14.5 pp
+strict) and Qwen2.5-3B NF4 64.44 ± 1.34% EX vs 51.74% zero-shot (+12.7 pp).
+Qwen's accuracy lead is 29.30 pp (hierarchical paired-bootstrap
 95% CI [-32.11, -26.43], p<1e-4); adaptation does not close the base-capability
 gap, and the errors concentrate on compositional SQL. Third, the
 adapter–kernel gap is structural: for the r4 adapter every one of 210 layers
@@ -704,7 +744,9 @@ after patching the qvac FFN activation to ReLU² (the A3-vs-HF-finalist
 comparison remains cross-runtime descriptive). Fourth, the engine matrix puts
 BitNet HF eager/compile at 6.3–6.5 decode tok/s and ~486–498 J/prompt (0.113–
 0.116 tok/J), Qwen NF4 at 8.8 tok/s and 0.203 tok/J, and CPU TQ2_0 at 11.1
-(base) / 9.4 (LoRA) tok/s with energy unmeasurable on the host. Fifth, the
+(base) / 9.4 (LoRA) tok/s with energy unmeasurable on the host and much higher
+TTFT/prefill latency (seconds versus milliseconds), so the CPU path trades
+latency for memory/portability rather than dominating. Fifth, the
 ternary LoRA recipe transfers beyond Text-to-SQL (Tables 10–11, 200-example
 test subsets, three seeds): BitNet reaches 77.8 ± 1.4% entity F1 on
 CoNLL-2003 extraction and 57.8 ± 2.5% accuracy on Banking77 (zero-shot 26.1%
@@ -712,6 +754,59 @@ and 14.0%), while Qwen reaches 90.5 ± 0.9% and 91.2 ± 0.8% (zero-shot 25.3%
 and 28.5%). Adaptation gains are large on both models (+43.8 to +65.2 pp),
 with zero test JSON parse failures; the Qwen capability lead persists on both
 tasks.
+
+## Appendix A. Methods details (prompt, decoding, optimizer, benchmark setup)
+
+**Prompt and schema serialization.** Spider examples use the template in
+`src/prepare_spider.py`:
+```
+### Task: Generate SQL query for the given question.
+
+### Database Schema:
+{schema}
+
+### Question:
+{question}
+
+### SQL:
+```
+The schema is extracted from each SQLite database (or `tables.json`) as
+`CREATE TABLE ...` DDL with column types and `PRIMARY KEY` / `FOREIGN KEY`
+constraints; if DDL extraction fails it is reconstructed from `tables.json` with
+a trailing `-- Foreign Keys:` list. The response template is `\n### SQL:\n` and
+completion-only loss masks all prompt tokens. Phase-3 task prompts use the
+templates in `src/prepare_tasks.py` (CoNLL-2003 JSON entity list; Banking77
+intent label enumeration).
+
+**Decoding and evaluation.** HF spider/phase-3 generation is greedy
+(`do_sample=False`, `num_beams=1`) with max new tokens 256 (Spider evaluation,
+`src/config.py`) or 320/32 for Phase-3 extraction/classification
+(`notebooks/phase3_runner.py`), and stopping criteria on `;`, `\n\n`, `###` for
+SQL (Phase-3 extraction stops only when a balanced nested JSON object closes;
+classification stops on newline). Prompt tokenization uses max length 2048 for Spider evaluation/training and
+truncation at 1024 tokens for Phase-3; generation uses the evaluation prompt
+unchanged. A3 escape-path calls used greedy `--temp 0 --seed 42` with
+max new tokens 128, context 1024, flash-attention on, and `-t 2` threads
+(`src/escape_paths.py`); benchmark llama.cpp calls use the same decoding flags
+with 128 new tokens (no SQL stop strings), while benchmark HF calls use the SQL
+stopping criteria (and 128 new tokens in the engine benchmark). Benchmark
+prompts are the first 200 prompts from the Spider dev JSONL plus 3 warmup
+prompts (`src/benchmark_engines.py`). CPU model/RAM were not recorded in the
+Colab runtime; GPU was an NVIDIA L4 with 23,034 MiB; the benchmark's CPU/thread
+details are a documented limitation (the host is ephemeral and CPU identity
+varied across sessions). Byte-level CPU energy was not measurable, so CPU rows
+report `n/a`.
+
+**Optimization.** LoRA rank/modules as in §3.3 with α=2r, dropout 0.05,
+`adamw_torch`, cosine schedule, 50 warmup steps, weight decay 0.01, max
+gradient norm 1.0, learning rates 1e-4 (BitNet) / 2e-4 (Qwen; r4-attn anchor),
+effective batch 8 (BitNet micro-batch 1 × grad-accum 8; Qwen micro-batch
+2 × grad-accum 4), max sequence length 2048, 3 epochs for B1/B2 and 2 epochs
+for Phase-3. Checkpoints every 100 optimizer steps (retain last 3) plus epoch
+saves for B1/B2; resume uses the latest complete checkpoint. Phase-3 uses
+final-epoch checkpoints and validation selection on a 100-example subset of
+the 500-example task validation split. Full source is `src/train_bitnet.py`,
+`src/train_qwen.py`, `src/config.py`, and `notebooks/phase3_runner.py`.
 
 ## References
 
@@ -737,3 +832,29 @@ tasks.
     Transformers at Scale," NeurIPS 2022.
 11. S. Mangrulkar et al., "PEFT: State-of-the-art Parameter-Efficient
     Fine-Tuning methods," Hugging Face library (software).
+12. H. Wang et al., "BitNet: Scaling 1-bit Transformers for Large Language
+    Models," arXiv:2310.11453, 2023.
+13. Microsoft, "BitNet b1.58-2B-4T-bf16 model card," Hugging Face
+    (microsoft/bitnet-b1.58-2B-4T-bf16), 2025.
+14. "BitLoRA: Quantization-Compatible Adapter Tuning for 1.58-bit LLM in
+    Federated On-Device AI-Agent," Expert Systems with Applications (2026),
+    article S0957417426003106.
+15. A.-D. Manolache, Y. Li, and J. van Gemert, "Low-Rank Ternary Adaptation
+    for Fine-Tuning Transformers," ECCV 2026; arXiv:2608.24469.
+16. X. Wu et al., "BitNet Distillation (BitDistill)," arXiv:2510.13998, 2025.
+17. S. SN et al., "LoRA Fine-Tuning BitNet b1.58 LLMs on Heterogeneous Edge
+    GPUs via QVAC Fabric," Hugging Face Blog / qvac-fabric-llm.cpp
+    (tetherto/qvac-fabric-llm.cpp), 2026; evaluated revision
+    6b83d2277393ac288dedeaabbef0d143a05cffbf.
+18. E. F. Tjong Kim Sang and F. De Meulder, "Introduction to the CoNLL-2003
+    Shared Task: Language-Independent Named Entity Recognition," CoNLL 2003,
+    pp. 142–147.
+19. I. Casanueva, T. Temčinas, D. Gerz, M. Henderson, and I. Vulić, "Efficient
+    Intent Detection with Dual Sentence Encoders," NLP4ConvAI Workshop at ACL
+    2020, pp. 38–45 (BANKING77).
+20. Qwen Team, "Qwen2.5 Technical Report," arXiv:2412.15115, 2025.
+21. G. Gerganov et al., "llama.cpp: LLM inference in C/C++," software,
+    https://github.com/ggerganov/llama.cpp.
+22. This study's v1 manuscript, "LoRA Fine-Tuning of Native 1.58-bit BitNet for
+    Text-to-SQL: An Ablation Study," accepted at ICINCDS 2026 (not yet
+    published); archived in `docs/paper-icincds2026.md`.

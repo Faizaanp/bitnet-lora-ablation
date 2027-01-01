@@ -15,12 +15,22 @@ echo "=== provision start $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
 QVAC=/content/qvac-fabric-llm.cpp
 BF16=/content/bitnet_bf16
 GGUF=/content/models/bitnet.tq2_0.gguf
+QVAC_COMMIT="${QVAC_COMMIT:-6b83d2277393ac288dedeaabbef0d143a05cffbf}"
 
 nice -n 19 true   # document intent; individual commands below are niced
 
 echo "--- binary ---"
-[ -d "$QVAC" ] || nice -n 19 git clone --recursive --depth 1 \
+if [ ! -d "$QVAC/.git" ]; then
+  nice -n 19 git clone --recursive --depth 1 \
     https://github.com/tetherto/qvac-fabric-llm.cpp "$QVAC" | tail -2
+fi
+# Pin the evaluated revision (override with QVAC_COMMIT=... if needed).
+if [ -d "$QVAC/.git" ] && [ -n "$QVAC_COMMIT" ]; then
+  nice -n 19 git -C "$QVAC" fetch --depth 1 origin "$QVAC_COMMIT" >/dev/null 2>&1 || true
+  nice -n 19 git -C "$QVAC" checkout -q "$QVAC_COMMIT" 2>/dev/null || true
+  nice -n 19 git -C "$QVAC" submodule update --init --recursive --depth 1 >/dev/null 2>&1 || true
+  echo "qvac revision: $(git -C "$QVAC" rev-parse HEAD 2>/dev/null)"
+fi
 # E108: BitNet FFN uses squared ReLU (hidden_act: relu2); qvac passed
 # LLM_FFN_SILU, degrading base/A3 generation. Patch before building.
 if [ -f "$QVAC/src/models/bitnet.cpp" ]; then

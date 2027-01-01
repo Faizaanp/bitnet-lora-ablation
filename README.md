@@ -33,7 +33,7 @@ a matched 4-bit quantized baseline (Qwen2.5-3B NF4).
 | B2 Stage A selection re-evals | **9/9 complete** |
 | B2 Stage B selection (`results/v2/selection.json`) | **complete** — winner `r32/all lr 1e-4` (selection_score 52.0) |
 | B2 Stage C zero-shot full-dev baselines | **complete** |
-| B2 Stage D finalists (2 BitNet seeds + 3 Qwen seeds) | **5/5 complete** |
+| B2 Stage D finalists (3 BitNet seeds + 3 Qwen seeds) | **6/6 complete** |
 | B2 Stage E full-dev evals (n=1034, 6 finalists) | **6/6 complete** |
 | B2 Stage F statistics (`seed_aggregate`, paired tests) | **complete** (all-seed hierarchical stats added; see below) |
 | Phase-2 engine matrix + adapter gap + A1-A4 escape paths | **complete**: all 4 engine benchmarks + A3 runtime-LoRA benchmark + **A3 base-only TQ2_0 control**; r32 gap; escape subset (finalist 35.67% EX): A1 latent merge 0.0%, A1b grid merge 24.0%† (fence-aware zero-shot; strict 18.7%), A2 BF16 36.7%, **A3 TQ2_0 runtime LoRA 45.0% vs same-runtime base 25.3% (+19.7 pp, p<1e-4)**, A4 int8/int4 35.0% |

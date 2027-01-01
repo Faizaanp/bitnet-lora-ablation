@@ -67,8 +67,9 @@ def hierarchical_paired_bootstrap(pairs, n_resamples=10000, seed=42, alpha=0.05)
     examples. Examples are resampled once per replicate (shared across seeds)
     and the mean of per-seed deltas is recorded; the CI is the percentile
     interval of that distribution and the two-sided p is the fraction of
-    resamples crossing zero. This uses seed variance instead of discarding it
-    by testing only one seed pair.
+    resamples crossing zero. Seeds are treated as fixed (their per-seed deltas
+    are averaged in each replicate); seed-to-seed spread is reported separately
+    via s.d. rather than entering this example-resampling interval.
     """
     if not pairs:
         raise ValueError("pairs must be non-empty")

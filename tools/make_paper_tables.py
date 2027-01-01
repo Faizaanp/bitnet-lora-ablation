@@ -295,6 +295,13 @@ def table_finalists(aggregate):
     return _table(["model", "full-dev EX", "full-dev EM", "seeds"], body)
 
 
+def _p_fmt(v):
+    """Bootstrap/randomization p-value; 10k resamples cannot support p=0."""
+    if isinstance(v, (int, float)) and v < 1e-4:
+        return "<1e-4"
+    return _fmt(v, 4)
+
+
 def table_significance(pair, pairs_all=None, a3_pair=None, a3_base_pair=None):
     """Table 5: paired tests on the same 1034 dev examples (plus A3 subset)."""
     header = ["comparison", "Δ EX", "95% CI", "bootstrap p",
@@ -313,8 +320,8 @@ def table_significance(pair, pairs_all=None, a3_pair=None, a3_base_pair=None):
               if lo is not None and hi is not None else PENDING)
         rows.append(["BitNet vs Qwen (seed 42 pair)",
                      _fmt(delta * 100 if isinstance(delta, float) else None,
-                          2, " pp"), ci, _fmt(b.get("p_value"), 4),
-                     _fmt(r.get("p_value"), 4)])
+                          2, " pp"), ci, _p_fmt(b.get("p_value")),
+                     _p_fmt(r.get("p_value"))])
     if pairs_all:
         h = pairs_all.get("hierarchical") or {}
         delta = h.get("delta")
@@ -324,7 +331,7 @@ def table_significance(pair, pairs_all=None, a3_pair=None, a3_base_pair=None):
               if lo is not None and hi is not None else PENDING)
         rows.append(["All seeds (hierarchical bootstrap, 3 pairs)",
                      _fmt(delta * 100 if isinstance(delta, float) else None,
-                          2, " pp"), ci, _fmt(h.get("p_value"), 4),
+                          2, " pp"), ci, _p_fmt(h.get("p_value")),
                      "per-seed all <1e-4" if pairs_all.get("per_seed")
                      and all((p.get("randomization") or {}).get("p_value", 1) < 1e-4
                              for p in pairs_all["per_seed"]) else "see artifact"])
@@ -341,8 +348,8 @@ def table_significance(pair, pairs_all=None, a3_pair=None, a3_base_pair=None):
                      ("+" if isinstance(delta, float) and delta > 0 else "")
                      + _fmt(delta * 100 if isinstance(delta, float) else None,
                             2, " pp"), ci,
-                     "<1e-4" if b.get("p_value") == 0 else _fmt(b.get("p_value"), 4),
-                     "<1e-4" if r.get("p_value") == 0 else _fmt(r.get("p_value"), 4)])
+                     _p_fmt(b.get("p_value")),
+                     _p_fmt(r.get("p_value"))])
     if a3_base_pair:
         d = a3_base_pair.get("a3_lora_vs_base") or {}
         b = d.get("bootstrap") or {}
@@ -356,8 +363,8 @@ def table_significance(pair, pairs_all=None, a3_pair=None, a3_base_pair=None):
                      ("+" if isinstance(delta, float) and delta > 0 else "")
                      + _fmt(delta * 100 if isinstance(delta, float) else None,
                             2, " pp"), ci,
-                     "<1e-4" if b.get("p_value") == 0 else _fmt(b.get("p_value"), 4),
-                     "<1e-4" if r.get("p_value") == 0 else _fmt(r.get("p_value"), 4)])
+                     _p_fmt(b.get("p_value")),
+                     _p_fmt(r.get("p_value"))])
     table = _table(header, rows)
     if a3_pair or a3_base_pair:
         notes = []
